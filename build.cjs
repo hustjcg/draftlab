@@ -31,8 +31,38 @@ for(const s of navigation.sections){
   }
 }
 for(const key of pages) if(!used.has(key)) throw Error('Missing navigation entry '+key)
-if(!navigation.latest.length||navigation.latest.some(s=>!pages.has(s.page)||!['chip','tokens','trend'].includes(s.art))) throw Error('Check featured items')
-const js='const docs='+json(docs)+',icons='+json(icons)+',dataset='+json(trend)+',navigation='+json(navigation)+';\n'+read('src/app.js')
+const frontier=JSON.parse(read('content/frontier.json'))
+const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&new Date(d).toISOString().slice(0,10)===d
+const ids=new Set()
+if(!validDate(frontier.reviewed)||!frontier.items.length)throw Error('Check frontier date and items')
+for(const item of frontier.items){
+  if(!/^[a-z0-9-]+$/.test(item.id)||ids.has(item.id)||!pages.has(item.related))throw Error('Check frontier id or related page '+item.id)
+  ids.add(item.id)
+  if(!validDate(item.date)||item.date>frontier.reviewed||!['版本更新','论文解读'].includes(item.kind))throw Error('Check frontier metadata '+item.id)
+  if(['source','quote','title','short','summary','question','body','idea','limit','tip'].some(key=>!item[key]?.trim()))throw Error('Incomplete entry '+item.id)
+  if(!item.refs.length||item.refs.some(([label,url])=>!label||new URL(url).protocol!=='https:'))throw Error('Missing source '+item.id)
+}
+const destinations=new Set([...used,'frontier',...[...ids].map(id=>'frontier/'+id),'about/0','about/1','about/2','about/3'])
+for(const column of navigation.footer){
+  for(const [title,links] of column){
+    if(!title||!links.length)throw Error('Missing footer group')
+    for(const [url,label] of links){
+      if(!label||!(destinations.has(url)||(/^https:\/\//.test(url)&&new URL(url).hostname)))throw Error('Invalid footer link '+url)
+    }
+  }
+}
+frontier.items.sort((a,b)=>b.date.localeCompare(a.date))
+const gallery=JSON.parse(read('content/gallery.json'))
+if(gallery.length<2)throw Error('Missing gallery entries')
+for(const a of gallery){
+  if(!ids.has(a.id)||!/^[a-z0-9_]+\.svg$/.test(a.file)||!['by','by-sa'].includes(a.license)||!/^S\d+\.F\d+$/.test(a.fig))throw Error('Check figure '+a.id)
+  const svg=fs.readFileSync(path.join(__dirname,'assets/papers',a.file))
+  if(!svg.includes('<svg ')||/<script|<foreignObject|onload=|href="(?!#)/i.test(svg.toString()))throw Error('Check SVG '+a.file)
+  a.image='data:image/svg+xml;base64,'+svg.toString('base64')
+}
+const feedSnapshot=JSON.parse(read('content/feed.json'))
+if(!validDate(feedSnapshot.checked)||!feedSnapshot.items.length)throw Error('Check feed snapshot')
+const js='const gallery='+json(gallery)+',docs='+json(docs)+',icons='+json(icons)+',dataset='+json(trend)+',navigation='+json(navigation)+',frontier='+json(frontier)+',feedSnapshot='+json(feedSnapshot)+';\n'+read('src/feed.js')+'\n'+read('src/frontier.js')+'\n'+read('src/gallery.js')+'\n'+read('src/footer.js')+'\n'+read('src/home.js')+'\n'+read('src/app.js')
 new Function(js)
 const output=`<!doctype html>
 <html lang="zh-CN">
@@ -42,13 +72,15 @@ const output=`<!doctype html>
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="DraftLab 投机解码中文技术指南。从逐步演示、DSpark 架构到训练部署与性能评测。">
 <title>DraftLab · 投机解码中文技术指南</title>
-<style>${read('src/ui.css')}\n${read('src/public.css')}</style>
+<style>${read('src/ui.css')}\n${read('src/public.css')}\n${read('src/frontier.css')}\n${read('src/gallery.css')}\n${read('src/home.css')}\n${read('src/footer.css')}\n${read('src/header.css')}</style>
 </head>
 <body>
-<header id="header"></header><aside id="side"></aside><div id="veil"></div>
-<main id="main"></main><dialog id="finder"></dialog><div id="toast" role="status"></div>
+<header id="header"></header>
+<div id="railShade" aria-hidden="true"></div>
+<nav id="rail" aria-label="知识栏目"></nav>
+<main id="main"></main><footer id="siteFooter"></footer><dialog id="finder"></dialog><div id="toast" role="status"></div>
 <noscript>请启用 JavaScript 或直接阅读仓库 content 目录中的 Markdown 文档。</noscript>
-<template id="hero-art">${read('src/chip.svg')}</template>
+<template id="hero-art">${read('src/decoding.svg')}</template>
 <script>${js}</script>
 <!-- ${read('vendor/lucide-LICENSE').replaceAll('--','—')} -->
 </body></html>`
@@ -60,4 +92,3 @@ if(process.argv.includes('--check')){
   fs.writeFileSync(path.join(__dirname,'docs/.nojekyll'),'')
 }
 console.log('DraftLab · '+docs.length+' articles · '+trend.length+' data points')
-

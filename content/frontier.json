@@ -1,0 +1,295 @@
+{
+  "reviewed": "2026-12-28",
+  "items": [
+    {
+      "id": "plateautree",
+      "date": "2026-12-24",
+      "kind": "论文解读",
+      "source": "arXiv · 2612.40521",
+      "title": "昇腾上，草稿树多大才合算？",
+      "short": "PlateauTree · 昇腾草稿树",
+      "summary": "同样多验证一个候选，有时几乎不增加耗时，有时却要多做一整块矩阵计算。PlateauTree 让草稿树的大小适应硬件。",
+      "question": "为什么接受的词元更多，吞吐却可能下降？",
+      "body": "假设一次可以处理一组候选，最后一组刚好装满。此时再加一个候选，就可能多占一组计算。分支还会增加缓存和专家调用的成本。",
+      "idea": "先测出设备上耗时相近的候选数量区间，再按草稿置信度选择侧分支。验证时只把通过的路径写回缓存，降低无效写入。",
+      "limit": "在昇腾 950DT 上，以线性投机解码为对照，作者报告 Muse Glimmer 1.5 30B 的端到端吞吐最高提升 15.7%，Qwen3.8-27B 最高提升 6.0%。两个数字都是各自测试条件下的峰值。",
+      "tip": "固定模型和并发，逐档增加验证节点数。把每轮验证耗时和平均接受长度画在同一张表里，找到再加一个分支会显著增加耗时的位置。",
+      "related": "bench",
+      "refs": [
+        [
+          "PlateauTree: Hardware-Tile-Aligned Draft-Tree Speculative Decoding on Ascend NPUs",
+          "https://arxiv.org/abs/2612.40521"
+        ]
+      ],
+      "quote": "We present PlateauTree, a training-free, lossless draft-tree runtime in vllm-ascend requiring zero vLLM scheduler changes."
+    },
+    {
+      "id": "torchspec",
+      "date": "2026-12-24",
+      "kind": "论文解读",
+      "source": "arXiv · 2612.40677",
+      "title": "训练草稿模型，要先存下所有隐藏状态吗？",
+      "short": "TorchSpec · 边提取边训练",
+      "summary": "TorchSpec 把主模型推理和草稿训练分开安排，用容量有限的缓冲区传递隐藏状态，也支持离线重放。",
+      "question": "提取快、训练慢，多出来的特征放哪里？",
+      "body": "如果提前为全部样本生成隐藏状态，训练开始前就需要大量存储。让两个任务固定共用同一批设备，又很难随负载改变两边的算力比例。",
+      "idea": "主模型负责生产特征，草稿模型按批次消费特征，中间只保留有限数量的待用数据。需要多次训练同一份数据时，也可切换到离线重放。",
+      "limit": "作者用这个框架训练 Kimi-K3 的 EAGLE-3、DFlash2 和 DSpark 草稿，上下文最长 64K，使用流式传输时无需预先把隐藏状态写入存储。论文采用 GPU 集群，具体环境仍需核对软件和设备支持。",
+      "tip": "记录提取耗时、训练等待时间和队列深度。队列长期为空，可以优先排查提取或传输。队列长期满载，继续增加提取卡通常帮助有限。",
+      "related": "hidden",
+      "refs": [
+        [
+          "TorchSpec: A Framework for Disaggregated Speculative Decode Training",
+          "https://arxiv.org/abs/2612.40677"
+        ]
+      ],
+      "quote": "We present TorchSpec, a training framework for speculative decoding that disaggregates target inference and draft training into independently sized GPU pools"
+    },
+    {
+      "id": "draftport",
+      "date": "2026-12-23",
+      "kind": "论文解读",
+      "source": "arXiv · 2612.39087",
+      "title": "换了主模型，原来的草稿还能用吗？",
+      "short": "DraftPort · 跨模型复用",
+      "summary": "DraftPort 用少量校准数据对齐两套隐藏状态，尝试复用已经训练好的 DFlash 草稿。",
+      "question": "为什么直接替换主模型容易失效？",
+      "body": "同一句话经过不同主模型时，中间向量的表示会改变，分词边界也可能不同。旧草稿原来学习的输入关系因此发生变化。",
+      "idea": "用少量样本学习一个线性变换和偏移量，把新主模型的特征映射到旧草稿熟悉的空间。若分词器不同，先匹配结束于同一字符位置的词元。",
+      "limit": "论文把为 Qwen3-4B 训练的 DFlash 草稿迁移到 Ministral-3-14B，报告平均加速 2.3 至 2.6 倍。该结果依赖校准与适配，未直接验证任意 DSpark 权重。",
+      "tip": "在同一组独立提示词上比较直接复用、校准后复用与专门训练。记录适配成本、首位接受率和输出吞吐。",
+      "related": "arch",
+      "refs": [
+        [
+          "Reusing Parallel Drafters Across Models and Tokenizers for Speculative Decoding",
+          "https://arxiv.org/abs/2612.39087"
+        ]
+      ],
+      "quote": "With a small calibration set, DraftPort learns an affine map from the new target's hidden states to those the drafter was trained on."
+    },
+    {
+      "id": "pastree",
+      "date": "2026-12-23",
+      "kind": "论文解读",
+      "source": "arXiv · 2612.38485",
+      "title": "并行起草时，下一步该保留哪条分支？",
+      "short": "PASTree · 相邻词元联合打分",
+      "summary": "PASTree 利用相邻词元的配对得分组织候选树，同时优化验证过程，减少多分支带来的额外耗时。",
+      "question": "为什么每个位置都选最可能的词，合起来却不通顺？",
+      "body": "如果第二个位置只按自己的分数排序，无论第一个位置选了什么，第二个位置的排序都不变。这会让有限的候选预算花在互不匹配的组合上。",
+      "idea": "利用已有草稿网络对相邻词元的评分，把前一个词纳入下一位置的排序，再构建候选树。作者还针对树的结构优化注意力与门控计算。",
+      "limit": "作者在 SGLang 实现中报告，相对论文选取的链式和树式基线，平均速度比分别为 1.17 和 1.14。两个对照组都已经使用投机解码。",
+      "tip": "固定节点预算，分别使用独立排序和相邻打分，记录平均接受长度、每轮验证耗时以及端到端吞吐。",
+      "related": "bench",
+      "refs": [
+        [
+          "PASTree: Pairwise-Scored Tree-Based Speculative Decoding for Block-Parallel Drafters",
+          "https://arxiv.org/abs/2612.38485"
+        ]
+      ],
+      "quote": "the ranking of candidates at each position remains the same regardless of the preceding token."
+    },
+    {
+      "id": "fusespec",
+      "date": "2026-12-22",
+      "kind": "论文解读",
+      "source": "arXiv · 2612.37709",
+      "title": "验证这一轮时，能同时起草下一轮吗？",
+      "short": "FuseSpec · 起草与验证并行",
+      "summary": "FuseSpec 让同一个主模型同时验证当前草稿、尝试生成下一轮候选。提前起草的结果只有通过检查才能复用。",
+      "question": "必须等验证结束才能继续起草吗？",
+      "body": "如果能够预估哪些候选会通过，就有机会沿着这些位置提前工作。估计越不准，被丢弃的提前计算就越多。",
+      "idea": "研究者冻结主模型并加入轻量适配器，用一个小型预测模块估算各位置被接受的概率。据此提前选择前缀，最终提交哪些词元仍由主模型验证决定。",
+      "limit": "论文在 SPEED-Bench 的 8B 至 27B 主模型上报告，相对 DSpark 的平均解码速度提升为 30% 至 51%。这里比较的是两种投机方法。",
+      "tip": "核对同一上下文长度下的每轮耗时，并额外统计提前起草的命中比例，避免把没有被复用的候选也计为收益。",
+      "related": "arch",
+      "refs": [
+        [
+          "FuseSpec: Draft and Verify in Parallel with a Unified Model for Efficient Self-Speculative Decoding",
+          "https://arxiv.org/abs/2612.37709"
+        ]
+      ],
+      "quote": "uses the target model itself to verify the current proposal and draft next-round proposals in a single forward pass."
+    },
+    {
+      "id": "quota",
+      "date": "2026-12-18",
+      "kind": "论文解读",
+      "source": "arXiv · 2612.31275",
+      "title": "同一位置有多个候选，如何依次验证？",
+      "short": "QuotaAccept · 多候选验证",
+      "summary": "QuotaAccept 为同一位置的多个备选词分配接受概率，在保持目标分布的前提下提高至少一个候选通过的机会。",
+      "question": "为什么不能对同一位置的候选反复使用同一接受规则？",
+      "body": "如果每次尝试都忽略前面已拒绝的候选，最终输出的概率分布可能偏离主模型。多个备选词需要共同遵守同一个分布约束。",
+      "idea": "把每个词元的目标概率看作总额度，依次检查候选时为后续候选保留一部分。论文讨论的是看到下一个候选前必须先决定当前候选是否通过的情形。",
+      "limit": "作者在 SpecBench 的三组模型上报告，相比 SpecInfer，每轮接受的草稿词元多 6.2% 至 13.8%。这项指标无法单独确定服务吞吐提升。",
+      "tip": "与单链的多位置接受率分开记录。检查同一位置至少接受一个候选的概率，同时量化每轮验证的额外计算。",
+      "related": "demo",
+      "refs": [
+        [
+          "QuotaAccept: Exact and Optimal Sequential Verification for Multi-Candidate Speculative Decoding",
+          "https://arxiv.org/abs/2612.31275"
+        ]
+      ],
+      "quote": "We aim to maximize the probability that at least one candidate in this group is accepted"
+    },
+    {
+      "id": "sglang-101",
+      "date": "2026-12-22",
+      "kind": "版本更新",
+      "source": "SGLang v1.0.1",
+      "title": "候选筛选快了三倍，整段回答也会快吗？",
+      "short": "SGLang · 候选筛选优化",
+      "summary": "SGLang 优化 DFlash2 的候选筛选，还修复了 DFlash 和 DSpark 的请求惩罚处理。",
+      "question": "为什么要区分算子速度和端到端速度？",
+      "body": "一次请求还包括输入处理、草稿生成、主模型验证和输出传输。单个环节缩短的时间，只占其中一部分。",
+      "idea": "新版本在 SM100 上融合 DFlash2 候选筛选操作。另一个独立修复处理 DFlash 和 DSpark 的采样惩罚，评测时应同时检查生成行为是否符合配置。",
+      "limit": "发布说明中 2.9 至 3.1 倍指 GB300 上候选筛选内核的加速。若某环节只占原耗时的 10%，即使变快三倍，其他环节用时不变，整段也只约为原速度的 1.07 倍。后一个数字是算例。",
+      "tip": "用固定请求和相同惩罚参数复测输出，再查看候选筛选耗时占比、整段响应时间和总输出词元数。",
+      "related": "doc2",
+      "refs": [
+        [
+          "SGLang v1.0.1 发布说明",
+          "https://github.com/sgl-project/sglang/releases/tag/v1.0.1"
+        ]
+      ],
+      "quote": "DFlash2 fused candidate selection on SM100 (candidate selection 2.9x to 3.1x faster at the kernel level on GB300)"
+    },
+    {
+      "id": "lilicorr",
+      "date": "2026-12-17",
+      "kind": "版本更新",
+      "source": "Speculators v0.10.0",
+      "title": "怎样让并行草稿里的词彼此匹配？",
+      "short": "LiLiCorr · 候选序列重排",
+      "summary": "Speculators 引入 LiLiCorr，把多个位置的候选放到一起打分，选择前后更连贯的组合。",
+      "question": "为什么单个位置打分高还不够？",
+      "body": "同一位置可能有不止一个合理选择。每个位置各取最高分，组合起来未必是适合当前上下文的序列。",
+      "idea": "先由 DFlash 产生每个位置得分靠前的若干候选，再通过额外的重排模块联合打分。框架也加入梯度累积和融合损失计算，便于控制训练内存。",
+      "limit": "重排需要配套训练和推理实现。只安装这个版本，不会自动改变原有 DSpark 草稿的行为。",
+      "tip": "保持候选数量一致，分别比较首位和后几个位置的接受率，以及为重排付出的额外时间。",
+      "related": "train",
+      "refs": [
+        [
+          "Speculators v0.10.0 发布说明",
+          "https://github.com/vllm-project/speculators/releases/tag/v0.10.0"
+        ]
+      ],
+      "quote": "a DFlash draft plus a candidate-lattice reranker head"
+    },
+    {
+      "id": "vllm-036",
+      "date": "2026-12-25",
+      "kind": "版本更新",
+      "source": "vLLM v0.36.0",
+      "title": "DSpark 如何降低起草延迟？",
+      "short": "vLLM 合并 Qwen3 草稿计算",
+      "summary": "vLLM 把 Qwen3 草稿模型的多次计算合到一起，减少每轮起草的开销。哪些设备能用上？",
+      "question": "草稿接受率相同，为什么速度还会变？",
+      "body": "一轮投机解码中，草稿模型提出候选也需要时间。即使每轮被接受的词元数量不变，缩短起草耗时也可能降低输出延迟。vLLM v0.36.0 收录了针对 Qwen3 DFlash 和 DSpark 的两项优化。",
+      "idea": "过去，归一化、旋转位置编码和写入缓存需要分开调用。现在，满足条件的草稿层可以一次完成这三步。处理已有上下文时，还可以把多个草稿层的缓存写入合并执行。",
+      "limit": "草稿词元的融合路径要求 CUDA 和 FlashInfer 后端，还要满足缓存类型及注意力配置等条件。开发者用 8 张 B300、并发 1 测试 Ergo 和配套草稿，报告其中一组采样配置的平均步间延迟从 7.300 毫秒降至 7.230 毫秒。这个结果不能直接套用到昇腾或其他模型。",
+      "tip": "在同一设备上固定输入、并发和草稿长度，同时比较每轮耗时与平均接受长度。这样能分辨收益来自计算变快，还是接受了更多候选。",
+      "related": "bench",
+      "refs": [
+        [
+          "vLLM v0.36.0 发布说明",
+          "https://github.com/vllm-project/vllm/releases/tag/v0.36.0"
+        ],
+        [
+          "实现与测试条件 · PR #72349",
+          "https://github.com/vllm-project/vllm/pull/72349"
+        ]
+      ],
+      "quote": "Qwen3 DFlash/DSpark fused QK-norm/RoPE/KV writes (#72349)."
+    },
+    {
+      "id": "ascend-035rc1",
+      "date": "2026-12-22",
+      "kind": "版本更新",
+      "source": "vLLM Ascend v0.35.0rc1",
+      "title": "昇腾上哪些模型支持 DSpark？",
+      "short": "昇腾上的 DSpark 适配进展",
+      "summary": "vLLM Ascend 的候选版本列出了 DeepSeek 与 MiniMax 的适配范围。选型时要同时看模型、设备和版本。",
+      "question": "看到版本说明中有 DSpark，就能直接部署吗？",
+      "body": "同一个算法名可能出现在多款模型的部署说明中。判断能否使用时，需要把主模型、草稿权重、硬件型号和推理框架版本对应起来。",
+      "idea": "v0.35.0rc1 的模型表提到，DeepSeek-V4.1-Flash 在 950DT 上有 DSpark 优化。MiniMax-M3.1-Flash 一行则列出 A2、A3 和 950DT，并写明支持 DSpark。两条记录对应不同模型，量化和缓存条件也有差别。",
+      "limit": "这是候选版本（RC）。表中的支持范围没有给出自训练 Qwen3-8B 草稿在同一设备上能达到的加速比，也不能据此确认任意自训练权重都能加载。",
+      "tip": "先按版本说明核对模型与设备，再用一个固定请求检查草稿计数是否增长。最后用同一题集，对照开启和关闭投机解码时的延迟与吞吐。",
+      "related": "deploy",
+      "refs": [
+        [
+          "vLLM Ascend v0.35.0rc1 发布说明",
+          "https://github.com/vllm-project/vllm-ascend/releases/tag/v0.35.0rc1"
+        ]
+      ],
+      "quote": "The DSpark draft reuses the target's packed QKV projection and fused norm/RoPE/KV-write path, cutting kernels per draft layer from 7 to 3."
+    },
+    {
+      "id": "jit",
+      "date": "2026-12-21",
+      "kind": "论文解读",
+      "source": "arXiv · 2612.35758",
+      "title": "草稿模型能边回答边学习吗？",
+      "short": "边生成边学习的草稿模型",
+      "summary": "Just-in-Time 方法在主模型完成每轮验证后更新草稿模型，探索省去专门离线训练的可能性。",
+      "question": "换一个主模型，能否省去事先训练草稿的时间？",
+      "body": "许多草稿模型会提前针对一个主模型训练。论文提出另一种方案，利用主模型在生成过程中已经算出的隐藏状态，让一个轻量预测器在推理期间学习。",
+      "idea": "作者使用核回归，根据当前隐藏状态和已经见过的样本之间的相似性做预测。每轮验证产生新的观测后，预测器可以通过公式直接更新，继续为下一轮起草。",
+      "limit": "作者在 7 个主模型上报告了 2.0 至 2.7 倍的生成加速。它与训练 DSpark 时的在线提取发生在不同阶段。后者在训练期间按批次获取特征，部署时通常使用已保存的草稿权重。",
+      "tip": "分别记录短回答和长回答的耗时。观察随着生成推进，新增观测带来的收益能否覆盖更新预测器的成本。",
+      "related": "hidden",
+      "refs": [
+        [
+          "Just-in-Time Speculative Decoding",
+          "https://arxiv.org/abs/2612.35758"
+        ]
+      ],
+      "quote": "State-of-the-art draft models are trained offline for a specific target model."
+    },
+    {
+      "id": "zero-entropy",
+      "date": "2026-12-15",
+      "kind": "论文解读",
+      "source": "arXiv · 2612.25280",
+      "title": "先固定随机数，能让草稿更准吗？",
+      "short": "用采样随机数选择候选分支",
+      "summary": "Zero Entropy 方法提前确定采样要使用的随机数，让草稿模型优先考虑本次更可能走到的分支。",
+      "question": "为什么主模型的下一个词元很难猜？",
+      "body": "当多个词元的概率接近时，即使草稿模型学到了相似的分布，实际抽到的词也可能不同。这里存在两种不确定性，一种来自未知的主模型预测，另一种来自随机抽样。",
+      "idea": "先抽好随机数，让草稿和验证过程共享这部分信息。起草时就可以结合草稿分布，把有限的候选位置留给本次抽样更可能选择的分支。主模型仍需验证候选。",
+      "limit": "论文区分严格保持采样分布的 ZE 和放宽约束的 MZE。作者在单张 H100 上使用 Muse Glimmer 30B 测试，ZE 的解码吞吐为 DFlash-2 基线的 1.15 倍。基线已经启用了投机解码。",
+      "tip": "比较不同方法时先核对采样规则和对照组。若基线、输出保证或温度不同，单个加速数字就很难直接比较。",
+      "related": "demo",
+      "refs": [
+        [
+          "Zero Entropy Speculative Decoding",
+          "https://arxiv.org/abs/2612.25280"
+        ]
+      ],
+      "quote": "by fixing the random bits used for stochastic sampling, the target rollout becomes deterministic."
+    },
+    {
+      "id": "spancast",
+      "date": "2026-12-03",
+      "kind": "论文解读",
+      "source": "arXiv · 2612.05048",
+      "title": "代码补全为何适合成段起草？",
+      "short": "Spancast 的代码草稿架构",
+      "summary": "Spancast 针对代码中反复出现的标识符与语法结构设计草稿网络，在可能出现分歧的位置保留多个候选。",
+      "question": "生成代码和日常对话有什么不同？",
+      "body": "在一段函数里，变量名、缩进和调用格式经常重复。下一处真正不确定的内容可能是函数名，也可能是条件分支中的运算符。整段复制容易在这些位置出错。",
+      "idea": "Spancast 使用跨词元保留状态的网络来利用重复结构，并行预测一段代码，在存在分歧的地方展开多条候选路径，交给主模型验证。",
+      "limit": "论文报告了代码任务上的平均接受长度和词元间延迟改善。通用聊天、数学推理和代码补全的重复模式不同，需要按任务分别评测。",
+      "tip": "把代码补全、问答和数学推理分组，固定主模型与并发量，分别统计草稿第一次被拒绝的位置。这样可以观察不同任务是否适合相同的草稿长度。",
+      "related": "doc4",
+      "refs": [
+        [
+          "Native Draft Architectures for Speculative Decoding in the Coding Era",
+          "https://arxiv.org/abs/2612.05048"
+        ]
+      ],
+      "quote": "Repeatedly producing long code blocks makes token-by-token decoding a major latency bottleneck."
+    }
+  ]
+}

@@ -1,24 +1,66 @@
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const ic=(name,extra='')=>'<svg class="icon '+extra+'" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(icons[name]||icons.BookOpen)+'</svg>'
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const main=$('#main'),side=$('#side'),finder=$('#finder')
+const main=$('#main'),finder=$('#finder')
 const read=(k,f)=>{try{return JSON.parse(localStorage.getItem('draftlab.'+k))??f}catch{return f}}
 const save=(k,v)=>{try{localStorage.setItem('draftlab.'+k,JSON.stringify(v))}catch{}}
 let dark=read('dark',false),route='',timer,notice,observer,cleanup
 
 const log=dataset
 const logo='<svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#fd654c" d="M1 11 17 2a2 2 0 0 1 2 0l16 9-17 9Z"/><path fill="#d82230" d="m1 18 6-3 11 6 11-6 6 3-17 10Z"/><path fill="#9a1727" d="m1 25 6-3 11 6 11-6 6 3-17 10Z"/><path fill="#bb1924" d="m1 11 17 9 17-9v3l-17 9-17-9Z"/></svg>'
-const {sections,latest}=navigation
+const {sections}=navigation
 const sectionFor=id=>sections.find(s=>s.id===id||s.pages.some(([key])=>id===key))
-const nav=[['home','House','首页'],['library','List','全部目录'],['about','CodeXml','关于项目'],
+const nav=[['home','House','首页'],['frontier','Activity','前沿追踪'],['library','List','全部目录'],['about','CodeXml','关于项目'],
  ...sections.map(s=>[s.id,s.icon,s.name]),
  ...sections.flatMap(s=>s.pages.map(([key,t,icon])=>[key,icon,t]))]
 const names=Object.fromEntries(nav.map(([id,icon,name])=>[id,name]))
-const pageItems=s=>s.pages.map(([id,name,icon])=>
- '<a class="sideitem '+(route===id?'on':'')+'" '+(route===id?'aria-current="page"':'')+' href="#'+id+'">'+ic(icon)+esc(name)+'</a>').join('')
-function closeMenu(){
+const rail=$('#rail'),smallScreen=matchMedia('(max-width: 960px)')
+const quietUI=matchMedia('(prefers-reduced-motion: reduce)')
+function closeMenu(restore=false){
+ const open=document.body.classList.contains('menu')
  document.body.classList.remove('menu')
- $('#menu')?.setAttribute('aria-expanded','false')
+ $('#railToggle')?.setAttribute('aria-expanded','false')
+ rail.inert=smallScreen.matches
+ if(!open)return
+ for(const node of [main,$('#siteFooter')])node.inert=false
+ if(restore)$('#railToggle').focus({preventScroll:true})
+}
+function toggleRail(){
+ if(document.body.classList.contains('menu'))return closeMenu(true)
+ document.body.classList.add('menu')
+ $('#railToggle').setAttribute('aria-expanded','true')
+ rail.inert=false
+ for(const node of [main,$('#siteFooter')])node.inert=true
+ ;(rail.querySelector('[aria-current]')||rail.querySelector('a')).focus({preventScroll:true})
+ revealRailLink()
+}
+function revealRailLink(){
+ const item=rail.querySelector('[aria-current]')
+ if(!item)return
+ const y=item.getBoundingClientRect().top-rail.getBoundingClientRect().top
+ if(y<6||y+item.offsetHeight>rail.clientHeight-6)
+   rail.scrollTop+=y-Math.round(rail.clientHeight*.4)
+}
+function updateRail(){
+ if(!rail.childElementCount){
+  const row=(id,title,icon)=>`<a href="#${id}" class="railLink">${ic(icon)}<span>${esc(title)}</span></a>`
+  rail.innerHTML=row('frontier','前沿追踪','Activity')+
+   '<div class="railLabel">知识体系</div>'+
+   sections.map(s=>row(s.id,s.name,s.icon)).join('')
+ }
+ const group=sectionFor(route)?.id||route
+ const old=rail.querySelector('[aria-current]'),current=rail.querySelector('a[href="#'+group+'"]')
+ const from=old?.getBoundingClientRect().top
+ old?.removeAttribute('aria-current')
+ current?.setAttribute('aria-current',group===route&&location.hash==='#'+route?'page':'location')
+ if(smallScreen.matches)return
+ revealRailLink()
+ if(!current||old===current||quietUI.matches)return
+ if(old){
+   const dy=from-current.getBoundingClientRect().top
+   current.animate([{transform:'translateY('+dy+'px)'},{transform:'translateY(0)'}],
+     {pseudoElement:'::before',duration:290,easing:'cubic-bezier(.2,.84,.25,1)'})
+ }
 }
 const defs=[
 ['Token','词元','模型读写文本的基本单位。一个词元可以代表一个字、几个字或更小的片段。','intro'],
@@ -43,23 +85,39 @@ const defs=[
 ['Warmup','学习率预热','训练初期逐步提高学习率，减少参数在开始时的剧烈变化。','train']]
 function toast(t){let e=$('#toast');e.innerText=t;e.style.display='block';clearTimeout(notice);notice=setTimeout(()=>e.style.display='none',1850)}
 function shell(){
- const active=sectionFor(route)
  document.documentElement.classList.toggle('dark',dark)
  document.body.classList.toggle('front',route==='home')
- document.body.classList.toggle('wide',!active||active.id===route)
- const top=[['home','首页'],...sections.map(s=>[s.id,s.name])]
- $('#header').innerHTML='<button class="mobile icbtn" aria-label="打开目录" aria-controls="side" aria-expanded="false" id="menu">'+ic('Menu')+'</button>'+
- '<a class="brand" href="#home">'+logo+'DraftLab</a><nav class="nav" aria-label="知识栏目">'+
- top.map(([id,name])=>'<a '+((active?.id||route)===id?'class="on" aria-current="true"':'')+' href="#'+id+'">'+esc(name)+'</a>').join('')+
- '</nav><button class="search" id="find" aria-label="搜索知识库">'+ic('Search')+'<span>搜索文档和术语</span><kbd>Ctrl K</kbd></button><span class="divider"></span><button class="icbtn" aria-label="切换'+(dark?'浅':'深')+'色模式" id="theme">'+ic(dark?'Sun':'Moon')+'</button>'+repoLink()
- side.innerHTML='<nav class="desktopList" aria-label="栏目文章">'+(active?'<a class="subjectName" href="#'+active.id+'">'+ic(active.icon)+esc(active.name)+'</a>'+pageItems(active):'')+'</nav>'+
- '<nav class="mobileList" aria-label="移动目录"><a class="sideitem" href="#home">'+ic('House')+'首页</a>'+
- sections.map(s=>'<details '+(s===active?'open':'')+'><summary>'+esc(s.name)+ic('ChevronDown')+'</summary><a class="sideitem" href="#'+s.id+'">'+ic('List')+'栏目概览</a>'+pageItems(s)+'</details>').join('')+
- '<a class="sideitem" href="#library">'+ic('List')+'全部目录</a><a class="sideitem" href="#about">'+ic('CodeXml')+'关于项目</a></nav>'
- $('#theme').onclick=()=>{dark=!dark;save('dark',dark);closeMenu();shell()}
+ document.body.classList.add('wide')
+ const tab=['library','about'].includes(route)?route:'home'
+ const link=(id,label)=>`<a class="topLink" href="#${id}" ${tab===id?'aria-current="true"':''}>${label}</a>`
+ $('#header').innerHTML=`<button class="icbtn" id="railToggle" aria-label="知识栏目" aria-controls="rail" aria-expanded="false">${ic('Menu')}${ic('X')}</button>
+ <a class="brand" href="#home">${logo}DraftLab</a>
+ <nav class="topNav" aria-label="站点主导航">
+  ${link('home','知识库')}${link('library','全部目录')}${link('about','关于项目')}
+ </nav>
+ <div class="topTools">
+  <button class="search" id="find" aria-label="搜索知识库">${ic('Search')}<span>搜索文档和术语</span><kbd>Ctrl K</kbd></button>
+  <button class="icbtn" aria-label="切换${dark?'浅':'深'}色模式" id="theme">${ic(dark?'Sun':'Moon')}</button>${repoLink()}
+ </div>`
+ $('#railToggle').onclick=toggleRail
+ $('#theme').onclick=()=>{dark=!dark;save('dark',dark);closeMenu();shell();$('#theme').focus({preventScroll:true})}
  $('#find').onclick=()=>{closeMenu();openFinder()}
- $('#menu').onclick=e=>e.currentTarget.setAttribute('aria-expanded',document.body.classList.toggle('menu'))
+ updateRail()
 }
+// Use delegated input so controls created by article and demo views behave alike.
+document.addEventListener('pointermove',e=>{
+ if(quietUI.matches||e.pointerType!=='mouse')return
+ const btn=e.target.closest('.btn')
+ if(!btn)return
+ const rect=btn.getBoundingClientRect()
+ btn.style.setProperty('--px',(e.clientX-rect.left)+'px')
+ btn.style.setProperty('--py',(e.clientY-rect.top)+'px')
+})
+document.addEventListener('click',e=>{
+ const button=e.target.closest('.btn,.icbtn,.search,.decodeSwitch button,.seg button,.newsTools button,.focusTabs button,.pickers button')
+ if(!button||quietUI.matches)return
+ button.animate([{scale:'.95'},{scale:'1.025',offset:.58},{scale:'1'}],{duration:260,easing:'ease-out'})
+},true)
 function plot(mini=false,idx=6){
  const w=mini?296:800,h=mini?101:232,l=mini?7:48,r=w-16,t=mini?12:26,bot=h-(mini?6:29)
  const x=v=>l+(r-l)*v/33.3,y=v=>bot-(bot-t)*v/68
@@ -81,69 +139,39 @@ function repoLink(){
  const url=repoUrl()
  return url?`<a class="icbtn" href="${url}" target="_blank" rel="noopener" aria-label="GitHub 仓库">${ic('GitBranch')}</a>`:''
 }
-function home(){
- return '<div class="between homeTitle"><h1>投机解码知识库</h1><a class="smalllink" href="#intro">'+ic('Compass')+'入门导览</a></div>'+
- '<section class="reel" tabindex="0" aria-label="最新内容" aria-roledescription="轮播">'+
- '<div id="slide"></div><div class="controls between"><div class="row"><button class="icbtn" id="spin"></button>'+
- latest.map((s,i)=>'<button class="dot" aria-label="'+esc(s.title)+'" data-slide="'+i+'"></button>').join('')+
- '</div><div class="row"><span id="count"></span><button class="icbtn" id="prevSlide" aria-label="上一条">'+ic('ArrowLeft')+'</button><button class="icbtn" id="nextSlide" aria-label="下一条">'+ic('ArrowRight')+'</button></div></div></section>'+
- '<div class="between directoryTitle"><h2>知识体系</h2><a class="smalllink" href="#library">全部目录'+ic('ChevronRight')+'</a></div>'+
- '<nav class="subjects" aria-label="按栏目浏览">'+sections.map(s=>'<a href="#'+s.id+'"><div class="between">'+ic(s.icon)+ic('ArrowRight')+'</div><h3>'+esc(s.name)+'</h3><p>'+esc(s.desc)+'</p></a>').join('')+'</nav>'+
- '<footer class="between"><span>DraftLab</span><a href="#about">关于项目</a></footer>'
+function newsMeta(f){
+ return '<div class="newsMeta"><span class="newsKind">'+esc(f.kind)+'</span><span>'+esc(f.source)+'</span><time datetime="'+f.date+'">'+f.date+'</time></div>'
 }
-function featureArt(kind){
- if(kind==='chip')return $('#hero-art').innerHTML
- if(kind==='trend')return '<div class="figure graph"><div class="between">训练接受率估算 <b>63.63%</b></div>'+plot(true)+'<span>训练步数 →</span></div>'
- return '<div class="figure sample"><div>草稿候选</div><div class="tiles"><b>周一</b><b>周二</b><b class="err">周日</b><b>周四</b></div><div>本轮输出</div><div class="tiles"><b>周一</b><b>周二</b><b class="fix">周三</b></div></div>'
-}
-function wireCarousel(){
- const box=$('.reel'),spin=$('#spin'),dots=$$('.dot'),slide=$('#slide')
- let current=0,play=!matchMedia('(prefers-reduced-motion: reduce)').matches,lock=0,startX=0,startY=0
- function show(n){
-   current=(n+latest.length)%latest.length
-   const item=latest[current]
-   slide.innerHTML='<div class="featureText"><div class="kicker">最新内容 <span>/</span> '+esc(sectionFor(item.page).name)+'</div><h2>'+esc(item.title)+'</h2><p>'+esc(item.subtitle)+'</p><a href="#'+item.page+'" class="btn primary">'+esc(item.link)+ic('ArrowRight')+'</a></div><div class="artwork" aria-hidden="true">'+featureArt(item.art)+'</div>'
-   $('#count').textContent=String(current+1).padStart(2,'0')+' / '+String(latest.length).padStart(2,'0')
-   dots.forEach((b,i)=>b.setAttribute('aria-pressed',i===current))
+function newsPage(anchor,section){
+ const list=frontier.items, entry=list.find(f=>f.id===anchor)
+ if(entry){
+   const f=entry
+   document.title=f.title+' · 前沿追踪 · DraftLab'
+   const refs=f.refs.map(([label,url])=>'<a class="newsRef" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+ic('ArrowUpRight')+'</a>').join('')
+   main.innerHTML='<div class="page readingNews"><div class="between articlebar"><nav class="crumb" aria-label="当前位置"><a href="#home">首页</a>'+ic('ChevronRight')+'<a href="#frontier">前沿追踪</a>'+ic('ChevronRight')+'<a aria-current="page" href="#frontier/'+f.id+'">'+esc(f.short)+'</a></nav><button id="share" class="smalllink">'+ic('Link')+'复制链接</button></div>'+
+    '<div class="reading"><article class="paper panel">'+newsMeta(f)+'<h1>'+esc(f.title)+'</h1><div class="hint">'+esc(f.summary)+'</div>'+extract(f)+
+    [[f.question,f.body],['方法与变化',f.idea],['适用条件',f.limit],['实验建议',f.tip]].map(([h,t])=>'<h2>'+esc(h)+'</h2><p>'+esc(t)+'</p>').join('')+
+    '<h2>原始资料</h2>'+refs+'<div class="between next wrap"><a class="row" href="#frontier">'+ic('ArrowLeft')+'全部动态</a><a class="row" href="#'+f.related+'">相关知识 · '+esc(names[f.related])+ic('ArrowRight')+'</a></div></article><nav class="docnav" aria-label="本篇导航"><b>本篇导航</b><div id="anchors"></div></nav></div></div>'
+   wirePaper(section,'frontier/'+f.id)
+   return
  }
- function auto(on){
-   clearInterval(timer);play=on
-   spin.innerHTML=ic(on?'Pause':'Play')
-   spin.title=on?'暂停轮播':'自动轮播'
-   spin.setAttribute('aria-label',spin.title)
-   slide.setAttribute('aria-live',on?'off':'polite')
-   if(on)timer=setInterval(()=>{
-     if(document.hidden||finder.open||slide.contains(document.activeElement)||slide.matches(':hover')||document.body.classList.contains('menu'))return
-     show(current+1)
-   },6500)
+ const tabs=['全部','论文解读','版本更新']
+ main.innerHTML='<div class="page newsPage">'+crumb()+'<div class="between wrap newsHead"><h1 class="title">前沿追踪</h1><span>中文解读更新至 '+frontier.reviewed+'</span></div>'+
+ makeSpotlight()+'<div class="newsColumns"><section class="curated"><h2>精选解读</h2>'+
+ '<div class="between newsTools"><div role="group" aria-label="内容类型">'+tabs.map(t=>'<button>'+t+'</button>').join('')+'</div><span id="newsCount" aria-live="polite"></span></div>'+
+ '<div class="newsList"></div></section>'+sourcePanel()+'</div></div>'
+ $$('.focusTabs button').forEach(b=>b.onclick=()=>switchFocus(b.dataset.key))
+ switchFocus(focusName)
+ wireSources()
+ const buttons=$$('.newsTools button')
+ function filter(i){
+   buttons.forEach((button,k)=>button.setAttribute('aria-pressed',k===i))
+   const matches=list.filter(f=>!i||f.kind===tabs[i])
+   $('#newsCount').textContent=matches.length+' 条'
+   $('.newsList').innerHTML=matches.map(f=>'<a class="newsRow" href="#frontier/'+f.id+'"><div>'+newsMeta(f)+'<h2>'+esc(f.title)+'</h2><p>'+esc(f.summary)+'</p></div>'+ic('ArrowRight')+'</a>').join('')
  }
- const choose=i=>{auto(false);show(i)}
- spin.onclick=()=>auto(!play)
- $('#nextSlide').onclick=()=>choose(current+1)
- $('#prevSlide').onclick=()=>choose(current-1)
- dots.forEach((b,i)=>b.onclick=()=>choose(i))
- box.onkeydown=e=>{
-  if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return
-  e.preventDefault();choose(current+(e.key==='ArrowLeft'?-1:1))
-  if(!box.contains(document.activeElement))box.focus({preventScroll:true})
- }
- box.addEventListener('wheel',e=>{
-  if(e.ctrlKey||e.metaKey||e.altKey)return
-  const horizontal=Math.abs(e.deltaX)>Math.abs(e.deltaY)
-  const amount=horizontal?e.deltaX:e.deltaY
-  if(!amount)return
-  if(performance.now()<lock){e.preventDefault();return}
-  if(Math.abs(amount)<(e.deltaMode?1:12))return
-  if(!horizontal && document.documentElement.scrollHeight>innerHeight+1 && (
-     (current===latest.length-1&&amount>0)||(current===0&&amount<0)||window.scrollY>10))return
-  e.preventDefault();lock=performance.now()+550;choose(current+Math.sign(amount))
- },{passive:false})
- box.addEventListener('touchstart',e=>{startX=e.touches[0].clientX;startY=e.touches[0].clientY},{passive:true})
- box.addEventListener('touchend',e=>{
-  const dx=e.changedTouches[0].clientX-startX,dy=e.changedTouches[0].clientY-startY
-  if(Math.abs(dx)>48&&Math.abs(dx)>Math.abs(dy)*1.6)choose(current-Math.sign(dx))
- },{passive:true})
- show(0);auto(play)
+ buttons.forEach((b,i)=>b.onclick=()=>filter(i))
+ filter(0)
 }
 function aboutPage(){
  const repo=repoUrl()
@@ -152,7 +180,7 @@ function aboutPage(){
  <h2>资料依据</h2><p>模型示例采用 Qwen3-8B 与 DSpark 的组合。实验页仅展示固定样本下的汇总数据，不能直接预测其他模型或服务负载下的性能。演示中的词元为教学简化。</p>
  <ul><li><a href="https://arxiv.org/abs/2211.17192" target="_blank" rel="noopener">投机解码基础论文</a></li><li><a href="https://arxiv.org/abs/2607.05147" target="_blank" rel="noopener">DSpark 论文</a></li><li><a href="https://docs.vllm.ai/" target="_blank" rel="noopener">vLLM 文档</a></li></ul>
  <h2>参与贡献</h2><p>欢迎提交勘误、补充图解或提供可复现的评测案例。请注明实验条件、统计窗口、指标分母与数据来源，移除账号、主机地址和内部路径。</p>${repo?`<a href="${repo}" class="btn primary" rel="noopener" target="_blank">查看 GitHub 仓库 ${ic('ArrowUpRight')}</a>`:'<p>项目使用 Markdown 维护文档，修改方法见源码中的 CONTRIBUTING.md。</p>'}
- <h2>数据与隐私</h2><p>搜索与交互演示在浏览器内运行。本站不需要账户，不跟踪阅读进度。浏览器仅保存主题偏好。外部论文和文档链接由对应网站提供。</p>`)
+ <h2>数据与隐私</h2><p>搜索与交互演示在浏览器内运行。本站不需要账户，不跟踪阅读进度。浏览器仅保存主题偏好。点击“拉取最新”时，浏览器向 OpenAlex 和 GitHub 查询公开文献和版本信息，不发送站内搜索词或个人资料。刷新结果只保留在当前网页中。</p>`)
 }
 
 const lessons={
@@ -209,7 +237,14 @@ function lesson(r){
  s+='<div class="between next wrap"><a class="smalllink" href="#'+topic.id+'">'+ic('ArrowLeft')+esc(topic.name)+'</a>'+(sibling?'<a class="smalllink" href="#'+sibling[0]+'">'+esc(sibling[1])+ic('ArrowRight')+'</a>':'')+'</div>'
  return paper(title,s)
 }
-function wirePaper(anchor){
+function wireShare(){
+ $('#share').onclick=async()=>{
+ const target=location.href
+ try{await navigator.clipboard.writeText(target);toast(location.protocol==='file:'?'已复制本地链接，仅当前电脑可用':'已复制章节链接')}
+ catch{window.prompt('复制章节链接',target)}
+ }
+}
+function wirePaper(anchor,path=route){
  const repo=repoUrl()
  if(repo && route.startsWith('doc')){
    const slug=docs[Number(route.slice(3))].slug
@@ -219,21 +254,30 @@ function wirePaper(anchor){
    $('.paper').append(links)
  }
 
- $('#share').onclick=async()=>{
- const target=location.href
- try{await navigator.clipboard.writeText(target);toast(location.protocol==='file:'?'已复制本地链接，仅当前电脑可用':'已复制章节链接')}
- catch{window.prompt('复制章节链接',target)}
- }
- const hs=$$('.paper h2')
+ wireShare()
+ const hs=$$('.readingNews .excerpt,.paper h2')
  hs.forEach((h,i)=>{h.id='sect'+i})
- $('#anchors').innerHTML=hs.map((h,i)=>`<a href="#${route}/${i}">${esc(h.textContent)}</a>`).join('')
- const update=()=>{const n=hs.filter(h=>h.getBoundingClientRect().top<130).length;$$('#anchors a').forEach((a,i)=>a.classList.toggle('active',i===Math.max(0,n-1)))}
+ $('#anchors').innerHTML=hs.map((h,i)=>`<a href="#${path}/${i}">${h.matches('.excerpt')?'原文摘录':esc(h.textContent)}</a>`).join('')
+ const update=()=>{
+   let selected=Math.max(0,hs.filter(h=>h.getBoundingClientRect().top<130).length-1)
+   if(scrollY>0&&scrollY+innerHeight>=document.documentElement.scrollHeight-2){
+     selected=hs[Number(anchor)]?.getBoundingClientRect().top>=90?Number(anchor):hs.length-1
+   }
+   $$('#anchors a').forEach((a,i)=>a.classList.toggle('active',i===selected))
+ }
  window.addEventListener('scroll',update);cleanup=()=>window.removeEventListener('scroll',update);update()
  $$('.paper a[href^="#"]').forEach(a=>{let id=a.getAttribute('href').slice(1);let target=document.getElementById(id);if(target&&$('.paper').contains(target)&&target.nextElementSibling?.tagName==='H2')a.href='#'+route+'/'+hs.indexOf(target.nextElementSibling)})
  $$('.paper pre').forEach(pre=>{let box=document.createElement('div');box.className='codewrap';pre.replaceWith(box);box.append(pre);let b=document.createElement('button');b.className='icbtn copy';b.ariaLabel='复制代码';b.innerHTML=ic('Copy');box.append(b);b.onclick=async()=>{try{await navigator.clipboard.writeText(pre.innerText);toast('代码已复制')}catch{window.getSelection().selectAllChildren(pre);toast('已选中代码，请按 Ctrl+C 复制')}}})
  $$('[data-answer]').forEach(b=>b.onclick=()=>{let q=quiz[route],ok=Number(b.dataset.answer)===q[3];$$('[data-answer]').forEach(v=>v.className='');b.className=ok?'good':'bad';$('.feedback').textContent=(ok?'回答正确。':'再想一想。')+q[4]})
 
- if(anchor!==undefined&&hs[Number(anchor)])hs[Number(anchor)].scrollIntoView()
+ if(anchor!==undefined&&hs[Number(anchor)]){
+   hs[Number(anchor)].scrollIntoView()
+   update()
+   if(matchMedia('(max-width:960px)').matches){
+     const link=$('#anchors a.active')
+     if(link)$('#anchors').scrollLeft=link.offsetLeft-$('#anchors').offsetLeft
+   }
+ }
 }
 function collection(topic){
  if(!topic)return crumb()+'<h1 class="title">全部目录</h1><div class="directory">'+sections.map(s=>
@@ -295,6 +339,7 @@ function lab(){
  $('#big').onclick=()=>choose(true);$('#tiny').onclick=()=>choose(false);choose(true)
 }
 const index=nav.filter(v=>!v[0].startsWith('doc')).map(([key,i,t])=>[key,i,t,(lessons[key]||[]).flat().join(' ')])
+frontier.items.forEach(f=>index.push(['frontier/'+f.id,'Activity',f.title,[f.source,f.kind,f.quote,f.summary,f.body,f.idea,f.limit,f.tip,...f.refs.map(([label])=>label)].join(' ')]))
 defs.forEach(([en,cn,txt],i)=>index.push(['terms/'+i,'BookOpenText',en+' · '+cn,txt]))
 docs.forEach((d,i)=>{const template=document.createElement('template');template.innerHTML=d.html;const el=template.content;let a=['doc'+i,'FileText',d.name,''];let h=0
  for(const child of el.children){if(child.tagName==='H2'){index.push(a);a=['doc'+i+'/'+h++,'FileText',child.textContent+' · '+d.name,'']}a[3]+=child.textContent+' '}index.push(a)})
@@ -313,10 +358,17 @@ function openFinder(){
  find();finder.showModal();$('#q').focus()
 }
 function render(){
- clearTimeout(notice);$("#toast").style.display="none";clearInterval(timer);cleanup?.();cleanup=null;document.body.classList.remove('menu');if(finder.open)finder.close()
- let [r,anchor]=location.hash.slice(1).split('/')
+ const previous=route
+ clearTimeout(notice);$("#toast").style.display="none";clearInterval(timer);cleanup?.();cleanup=null;closeMenu();if(finder.open)finder.close()
+ let [r,anchor,section]=location.hash.slice(1).split('/')
  route=Object.hasOwn(names,r)||(/^doc\d+$/.test(r)&&docs[Number(r.slice(3))])?r:'home'
- shell();window.scrollTo(0,0);side.scrollTop=0;document.title=(route==='home'?'投机解码知识库':names[route]||docs[+route.slice(3)]?.name)+' · DraftLab'
+ shell()
+ if(previous&&route!==previous&&!quietUI.matches){
+   main.animate([{opacity:.62,transform:'translateY(6px)'},{opacity:1,transform:'none'}],
+     {duration:210,easing:'cubic-bezier(.2,.8,.24,1)'})
+ }
+ window.scrollTo(0,0);document.title=(route==='home'?'投机解码知识库':names[route]||docs[+route.slice(3)]?.name)+' · DraftLab'
+ if(route==='frontier')return newsPage(anchor,section)
  if(route==='lab')return lab()
  if(route==='demo')return simulator()
  if(route==='terms')return terms(anchor)
@@ -329,23 +381,26 @@ function render(){
    group.scrollIntoView({block:'nearest'})
    group.querySelector('h2 a').focus({preventScroll:true})
  }
- if(route==='home')wireCarousel()
+ if(route==='home')wireHome(anchor)
  if($('.paper'))wirePaper(anchor)
 }
 window.addEventListener('hashchange',render)
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openFinder()}})
-$('#veil').onclick=closeMenu
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu(true);if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();closeMenu();openFinder()}})
+$('#railShade').onclick=()=>closeMenu(true)
+smallScreen.addEventListener('change',()=>{closeMenu();revealRailLink()})
 document.addEventListener('click',e=>{
  const a=e.target.closest('a')
  if(!a)return
  closeMenu()
- if(a.closest('.crumb')&&a.hash===location.hash&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
+ if(a.closest('#anchors')&&a.hash===location.hash&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
+   e.preventDefault()
+   document.getElementById('sect'+a.hash.split('/').pop())?.scrollIntoView()
+ }
+ if((a.closest('.crumb')||a.closest('#header,#rail')&&route!=='home')&&a.hash===location.hash&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
    e.preventDefault()
    window.scrollTo(0,0)
  }
 })
 if('scrollRestoration'in history)history.scrollRestoration='manual'
+mountFooter()
 render()
-
-
-

@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 283" role="img" aria-label="草稿模型提出周一、周二、周日、周四。主模型并行验证，接受周一和周二，把周日改为周三，舍弃后续候选。">
+ <defs>
+  <linearGradient id="verifyRed" x1="0" x2="1" y1="0" y2="0.6">
+   <stop stop-color="#fa5354"/><stop offset=".48" stop-color="#d82439"/><stop offset="1" stop-color="#b81028"/>
+  </linearGradient>
+  <pattern id="verifyMesh" width="10" height="10" patternUnits="userSpaceOnUse">
+   <circle cx="2" cy="2" r="1.1" fill="#fff" opacity=".28"/>
+  </pattern>
+  <g id="draftCell">
+   <rect x="-45" y="-21" width="90" height="49" rx="10" fill="var(--cellEdge)"/>
+   <rect x="-45" y="-25" width="90" height="49" rx="10" fill="var(--paper)" stroke="var(--cellEdge)" stroke-width="1.6"/>
+  </g>
+  <g id="verifyArrow">
+   <path d="M0 0V34m-5-5 5 5 5-5" stroke="var(--faint)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g id="okMark">
+   <circle r="12" fill="var(--green)"/>
+   <path d="M-5 0l3.5 4 7-8" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g id="parallelBar">
+   <rect width="455" height="55" y="5" rx="12" fill="#951630"/>
+   <rect width="455" height="55" rx="12" fill="url(#verifyRed)"/>
+   <rect width="455" height="55" rx="12" fill="url(#verifyMesh)"/>
+   <rect x="105" width="245" height="55" fill="url(#verifyRed)" opacity=".34"/>
+   <text x="227.5" y="35" fill="white" font-size="21" font-weight="600" letter-spacing="2">一次并行验证</text>
+  </g>
+ </defs>
+ <g text-anchor="middle" fill="var(--ink)" font-size="23" font-weight="600">
+  <g class="specView">
+   <g font-size="19" text-anchor="start">
+    <text x="7" y="45">草稿模型</text>
+    <text x="7" y="138">主模型</text>
+    <text x="7" y="247">本轮输出</text>
+   </g>
+   <path d="M110 37H577M110 130H144M110 239H412" stroke="var(--cellEdge)" fill="none" stroke-width="2"/>
+   <g transform="translate(180 37)">
+    <use href="#draftCell"/><text y="8">周一</text>
+   </g>
+   <g transform="translate(296 37)">
+    <use href="#draftCell"/><text y="8">周二</text>
+   </g>
+   <g transform="translate(412 37)">
+    <use href="#draftCell"/><text y="8">周日</text>
+   </g>
+   <g transform="translate(528 37)">
+    <use href="#draftCell"/><text y="8">周四</text>
+   </g>
+   <use href="#verifyArrow" x="180" y="66"/><use href="#verifyArrow" x="296" y="66"/>
+   <use href="#verifyArrow" x="412" y="66"/><use href="#verifyArrow" x="528" y="66"/>
+   <use href="#parallelBar" x="127" y="104"/>
+   <path d="M180 164V222M296 164V222" stroke="var(--green)" stroke-width="2"/>
+   <path d="M412 164V222" stroke="var(--accent)" stroke-width="2"/>
+   <path d="M528 164V212" stroke="var(--faint)" stroke-width="2" stroke-dasharray="4 5"/>
+   <use href="#okMark" x="180" y="188"/><use href="#okMark" x="296" y="188"/>
+   <circle cx="412" cy="188" r="12" fill="var(--button)"/>
+   <path d="M408 184l8 8m0-8-8 8" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+   <g font-size="16" font-weight="500" text-anchor="start">
+    <text x="199" y="194" fill="var(--green)">接受</text>
+    <text x="315" y="194" fill="var(--green)">接受</text>
+    <text x="431" y="194" fill="var(--accent)">修正</text>
+   </g>
+   <g transform="translate(180 243)">
+    <rect x="-45" y="-25" width="90" height="49" rx="10" fill="var(--accepted)" stroke="var(--green)" stroke-width="1.4"/>
+    <text y="8" fill="var(--green)">周一</text>
+   </g>
+   <g transform="translate(296 243)">
+    <rect x="-45" y="-25" width="90" height="49" rx="10" fill="var(--accepted)" stroke="var(--green)" stroke-width="1.4"/>
+    <text y="8" fill="var(--green)">周二</text>
+   </g>
+   <g transform="translate(412 243)">
+    <rect x="-45" y="-25" width="90" height="49" rx="10" fill="var(--tint)" stroke="var(--brand)" stroke-width="1.4"/>
+    <text y="8" fill="var(--brand)">周三</text>
+   </g>
+   <g transform="translate(528 243)">
+    <rect x="-45" y="-25" width="90" height="49" rx="10" fill="none" stroke="var(--faint)" stroke-width="1.3" stroke-dasharray="5 5"/>
+    <text y="6" font-size="18" fill="var(--sub)" font-weight="400">舍弃</text>
+   </g>
+  </g>
+  <g class="serialView" display="none">
+   <g fill="var(--sub)" text-anchor="start" font-size="18">
+    <text x="7" y="55">第 1 轮</text><text x="7" y="148">第 2 轮</text><text x="7" y="241">第 3 轮</text>
+   </g>
+   <path d="M88 48H282V141H406V234H552" stroke="var(--faint)" fill="none" stroke-width="2"/>
+   <g id="modelCall">
+    <rect x="101" y="22" width="104" height="52" rx="10" fill="url(#verifyRed)"/>
+    <text x="153" y="55" font-size="20" fill="white">主模型</text>
+    <path d="M225 42l6 6-6 6" stroke="var(--faint)" stroke-width="2" fill="none"/>
+    <use href="#draftCell" x="282" y="48"/>
+   </g>
+   <use href="#modelCall" x="124" y="93"/><use href="#modelCall" x="248" y="186"/>
+   <text x="282" y="56">周一</text><text x="406" y="149">周二</text><text x="530" y="242">周三</text>
+  </g>
+ </g>
+</svg>

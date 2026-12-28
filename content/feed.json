@@ -1,0 +1,286 @@
+{
+  "items": [
+    {
+      "date": "2026-12-27",
+      "title": "Qwen4-35B-A3B on one RTX 3090 with llama.cpp: generation speed with and without speculative decoding",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25672528",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-26",
+      "title": "Pareto Optimality of Gumbel Shared-Randomness Coupling for Drafter-Invariant Speculative Decoding",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25671615",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-25",
+      "title": "The Price of Zero Communication in Multi-Draft Speculative Decoding",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25629911",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-25",
+      "title": "Online Speculative Decoding without Replacement",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25639498",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-25",
+      "title": "vllm v0.36.0 · DSpark / DFlash / MTP",
+      "source": "vllm",
+      "url": "https://github.com/vllm-project/vllm/releases/tag/v0.36.0",
+      "provider": "vllm-project/vllm"
+    },
+    {
+      "date": "2026-12-24",
+      "title": "Closing the Quantization Gap at Runtime: Online Error Compensation and Dynamic Precision for MoE Speculative Decoding",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.40254",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-24",
+      "title": "TorchSpec: A Framework for Disaggregated Speculative Decode Training",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.40677",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-24",
+      "title": "PlateauTree: Hardware-Tile-Aligned Draft-Tree Speculative Decoding on Ascend NPUs",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.40521",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-23",
+      "title": "What Must Match for Reproducible Speculative Decoding? Auditing Tokens, Target State, and Draft Trees",
+      "source": "DOI",
+      "url": "https://doi.org/10.21203/rs.3.rs-12228872/v1",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-23",
+      "title": "PASTree: Pairwise-Scored Tree-Based Speculative Decoding for Block-Parallel Drafters",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.38485",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-23",
+      "title": "Reusing Parallel Drafters Across Models and Tokenizers for Speculative Decoding",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.39087",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-22",
+      "title": "Tree-Based Speculative Decoding With a Reusable Parallel Draft Model",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25511608",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-22",
+      "title": "FuseSpec: Draft and Verify in Parallel with a Unified Model for Efficient Self-Speculative Decoding",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.37709",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-22",
+      "title": "RAPID: Relaxed Acceptance for KL-Bounded Speculative Decoding with Target-Trajectory Distillation in Text-to-Speech",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.36890",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-22",
+      "title": "vllm-ascend v0.35.0rc1 · 预发布 · DSpark / DFlash / MTP",
+      "source": "vllm-ascend",
+      "url": "https://github.com/vllm-project/vllm-ascend/releases/tag/v0.35.0rc1",
+      "provider": "vllm-project/vllm-ascend"
+    },
+    {
+      "date": "2026-12-22",
+      "title": "sglang v1.0.1 · DSpark / DFlash / EAGLE / MTP",
+      "source": "sglang",
+      "url": "https://github.com/sgl-project/sglang/releases/tag/v1.0.1",
+      "provider": "sgl-project/sglang"
+    },
+    {
+      "date": "2026-12-21",
+      "title": "Aggressive Speculative Decoding for Efficient Chain-of-Thought Reasoning",
+      "source": "DOI",
+      "url": "https://doi.org/10.26599/tst.2026.9010003",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-21",
+      "title": "Hierarchical Adaptive Token Offloading for Device-Edge Collaborative LLM Inference with Speculative Decoding",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.34111",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-21",
+      "title": "Enabling DRAM- and Energy-Efficient Pipelined Self-Speculative Decoding of Looped Transformers on an Edge GPU",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.34918",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-21",
+      "title": "Speculative Decoding Already Knows Where Your Model Is Unsure",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.35041",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-21",
+      "title": "Just-in-Time Speculative Decoding",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.35758",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-20",
+      "title": "Conditional Path Allocation for Multi-Draft Speculative Decoding",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25458843",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-20",
+      "title": "Scaling Triple-Zero Geometry to 283M Real-BPE Parameters, Zero-Plaintext CodeAST Call-Graphs, Lossless Manifold Speculative Decoding, and 0-SGD Cross-Modal Procrustes Alignment",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25445008",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-20",
+      "title": "Lossless Speculative Decoding for Fast Optical Chemical Structure Recognition",
+      "source": "DOI",
+      "url": "https://doi.org/10.26434/chemrxiv.15014512/v1",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-20",
+      "title": "Pipelining the Loop Lattice: Exact Block-Speculative Decoding for Looped Language Models",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.33353",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-19",
+      "title": "Accelerating Parallel Speculative Decoding",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25419236",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-19",
+      "title": "nibbler: lossless speculative decoding for Qwen3.6-35B-A3B on Apple silicon",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25417408",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-19",
+      "title": "Token-identical speculative decoding for a hybrid mixture-of-experts model on Apple silicon",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25417525",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-19",
+      "title": "MobiDraft-DiT: Speculative Decoding for Diffusion Transformers on Mobile SoCs",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.32061",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-19",
+      "title": "Routing the Speculation: Expert-Activation Footprint as a Missing Dimension in MoE Speculative Decoding",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.32635",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-18",
+      "title": "How Much Does Off-Path Information Matter in Lossless Speculative Decoding? Sharp Ratios and an Independence Threshold",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25366225",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-18",
+      "title": "SparseDFlash: Dynamic Context Retrieval for Long-Video Speculative Decoding",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.30324",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-18",
+      "title": "Spec-MK: Fusing the Draft and Target Models of Speculative Decoding in One Persistent MegaKernel",
+      "source": "arXiv",
+      "url": "https://arxiv.org/abs/2612.30452",
+      "provider": "OpenAlex"
+    },
+    {
+      "date": "2026-12-17",
+      "title": "speculators v0.10.0 · DSpark / DFlash / EAGLE / MTP / LiLiCorr",
+      "source": "speculators",
+      "url": "https://github.com/vllm-project/speculators/releases/tag/v0.10.0",
+      "provider": "vllm-project/speculators"
+    },
+    {
+      "date": "2026-12-08",
+      "title": "vllm v0.35.0 · DSpark / DFlash / EAGLE / MTP",
+      "source": "vllm",
+      "url": "https://github.com/vllm-project/vllm/releases/tag/v0.35.0",
+      "provider": "vllm-project/vllm"
+    },
+    {
+      "date": "2026-12-08",
+      "title": "vllm-ascend v0.30.0.post2 · DSpark / MTP",
+      "source": "vllm-ascend",
+      "url": "https://github.com/vllm-project/vllm-ascend/releases/tag/v0.30.0.post2",
+      "provider": "vllm-project/vllm-ascend"
+    },
+    {
+      "date": "2026-12-04",
+      "title": "sglang v1.0.0 · DSpark / DFlash / EAGLE / MTP",
+      "source": "sglang",
+      "url": "https://github.com/sgl-project/sglang/releases/tag/v1.0.0",
+      "provider": "sgl-project/sglang"
+    },
+    {
+      "date": "2026-11-16",
+      "title": "vllm v0.34.0 · DSpark / DFlash / EAGLE / MTP",
+      "source": "vllm",
+      "url": "https://github.com/vllm-project/vllm/releases/tag/v0.34.0",
+      "provider": "vllm-project/vllm"
+    },
+    {
+      "date": "2026-11-02",
+      "title": "sglang v0.5.23 · DSpark / DFlash / EAGLE / MTP",
+      "source": "sglang",
+      "url": "https://github.com/sgl-project/sglang/releases/tag/v0.5.23",
+      "provider": "sgl-project/sglang"
+    },
+    {
+      "date": "2026-10-19",
+      "title": "speculators v0.9.0 · DSpark / DFlash / MTP",
+      "source": "speculators",
+      "url": "https://github.com/vllm-project/speculators/releases/tag/v0.9.0",
+      "provider": "vllm-project/speculators"
+    }
+  ],
+  "failed": [],
+  "checked": "2026-12-28"
+}

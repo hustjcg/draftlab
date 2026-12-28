@@ -8,7 +8,9 @@ DraftLab 用交互演示、工程步骤和 Qwen3-8B × DSpark 实验案例，解
 
 [工程指南](content/guide.md) · [论文导读](content/dspark.md) · [实验分析](content/case.md) · [指标说明](content/metrics.md) · [参与贡献](CONTRIBUTING.md)
 
-![DraftLab 首页，包含基础概念、模型架构、训练与部署、性能评测四个专题](assets/preview.png)
+首页原理图参考 [Leviathan 等人的 ICML 2023 论文](https://proceedings.mlr.press/v202/leviathan23a.html)中的接受与修正机制，用星期序列重新绘制。切换两种解码方式可比较本例中主模型的运行次数，实际耗时还包括起草和验证成本。
+
+![DraftLab 首页，比较投机解码与常规解码](assets/preview.png)
 
 ## 三分钟体验
 
@@ -20,16 +22,24 @@ DraftLab 用交互演示、工程步骤和 Qwen3-8B × DSpark 实验案例，解
 
 ## 目录结构
 
-首页展示最新内容和四个栏目。鼠标移到轮播区后可以滚动切换，也可使用左右箭头或在手机上左右滑动。点击“全部目录”可查看所有文章。
+首页按知识概要、前沿追踪、知识体系分成三屏。在论文卡片外，纵向滚动或上下滑动可以切换分区，也可以点击屏幕底部的下一分区名称。桌面右侧的三个定位点可直接跳转。
 
-| 顶部栏目 | 栏目下的文章和工具 |
+前沿追踪默认每 5 秒切换一篇论文。鼠标指向论文卡片时，向下滚动查看下一篇，向上滚动查看上一篇。首篇上滚、末篇下滚进入相邻分区。点击编号可选中并停留，再次点击同一编号恢复自动切换。也可横向滑动、拖动或使用方向键切换，点击图片可放大。系统启用减少动态效果时默认手动切换。
+
+进入“前沿追踪”可以切换专题图解，并按版本更新和论文解读筛选中文内容。每篇解读附有原文短摘、日期、适用条件、实验建议和来源链接。通过“本篇导航”跳到文章段落后，可复制带段落编号的链接。
+
+“原文速递”默认读取内置快照。点击“拉取最新”会在当前页面查询 OpenAlex 文献索引，以及 vLLM、vLLM Ascend、SGLang 和 Speculators 在 GitHub 发布的版本。查询范围为最近 90 天，文献按标题检索 speculative decoding，取最近 30 条，每个项目检查最近 3 个版本的更新说明。索引可能延迟，自动收录的条目按来源标注，不代表经过同行评审。中文解读单独维护。
+
+顶部导航提供「知识库」「全部目录」「关于项目」三个站点入口。左侧只显示「前沿追踪」和四个知识栏目，点击栏目即可在正文区浏览文章和工具。也可以从「全部目录」直接打开任意文章。
+
+| 目录分组 | 栏目下的文章和工具 |
 | --- | --- |
 | 基础原理 | 认识投机解码、DSpark 架构、隐藏状态、候选验证演示 |
 | 训练与部署 | 数据准备、草稿模型训练、推理部署、训练与部署指南 |
 | 性能评测 | 评测方法、性能指标、实验分析、训练与服务接受率、对照评测清单 |
 | 学习资源 | DSpark 论文导读、术语速查 |
 
-文章页左侧只显示同一栏目的文章，右侧显示本文小节。手机上点击左上角菜单切换栏目，正文上方可横向滚动查看小节。
+阅读时，左侧高亮文章所属的栏目，右侧显示本文小节。手机上点击左上角菜单切换栏目，正文上方可横向滚动查看小节。
 
 ## 按问题阅读
 
@@ -52,7 +62,10 @@ node build.cjs
 node build.cjs --check
 ```
 
-- `content/navigation.json` 中的 `sections` 维护栏目与文章的归属，`latest` 决定首页轮播顺序。轮播使用手动选取的站内内容。
+- `content/frontier.json` 存放前沿解读和核对日期。全部前沿动态按日期倒序展示。
+- `node refresh-feed.cjs` 可选地联网更新 `content/feed.json`。所有来源成功后才保存快照。检查更新结果后运行 `node build.cjs`。网页内的“拉取最新”不会写入项目文件。
+- `content/navigation.json` 中的 `sections` 维护栏目与文章的归属，`footer` 按列配置全站页脚，每一列可包含多个分组。各链接依次填写站内页面 ID 或 HTTPS 地址、显示名称。
+- `content/gallery.json` 决定论文轮播内容与顺序。原图出处和许可见[图片清单](assets/papers/README.md)。
 - `content/` 还存放专题文章、文章清单和图表数据。
 - `src/` 存放页面、交互演示、术语、样式和插图。
 - `docs/index.html` 是可独立分发的完整网页。修改源文件后重新构建。
@@ -63,4 +76,3 @@ node build.cjs --check
 将本项目根目录作为仓库根目录，推送到 `main` 分支。在仓库 **Settings → Pages** 中选择 **Deploy from a branch**，设置 `main` 和 `/docs`，点击 **Save**。[GitHub Pages 发布说明](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
 部署成功后，将 Pages 显示的地址填入仓库的 **About → Website**。使用 GitHub 默认项目域名时，网站会自动显示仓库入口和各篇文档的源文件链接。读者可以分享具体章节，如站点地址后加 `#demo` 或 `#lab`。
-

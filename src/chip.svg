@@ -4,7 +4,7 @@
  <linearGradient id="edge"><stop stop-color="#4a6b83"/><stop offset=".025" stop-color="#b6cad4"/><stop offset=".44" stop-color="#345169"/><stop offset=".493" stop-color="#7091a4"/><stop offset=".515" stop-color="#2b4358"/><stop offset=".95" stop-color="#61859f"/><stop offset=".99" stop-color="#b5c6d1"/><stop offset="1" stop-color="#425b72"/></linearGradient>
  <linearGradient id="glass" x2=".2" y2="1"><stop stop-color="#d1dce4"/><stop offset=".52" stop-color="#7f96ac"/><stop offset="1" stop-color="#eaf1f7"/></linearGradient>
  <linearGradient id="core" x2=".85" y2=".8"><stop stop-color="#c5d4df"/><stop offset=".44" stop-color="#8ca7bb"/><stop offset=".9" stop-color="#516f85"/></linearGradient>
- <linearGradient id="top" x2=".8" y2=".9"><stop stop-color="#52778d"/><stop offset=".6" stop-color="#244157"/><stop offset="1" stop-color="#152b40"/></linearGradient>
+ <linearGradient id="top" x2=".8" y2=".9"><stop stop-color="#ff7663"/><stop offset=".6" stop-color="#d81933"/><stop offset="1" stop-color="#a90923"/></linearGradient>
  <linearGradient id="cubeL" x2="1" y2="1"><stop stop-color="#e6eff6"/><stop offset="1" stop-color="#b5c6d5"/></linearGradient>
  <filter id="blur" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="14"/></filter>
  <filter id="soft" x="-40%" y="-60%" width="180%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>
@@ -18,12 +18,12 @@
  <mask id="gridmask"><ellipse cx="308" cy="157" rx="298" ry="204" fill="url(#fade)"/></mask>
 </defs>
 <path d="M0 0H560V316H0Z" fill="url(#net)" mask="url(#gridmask)"/>
-<g fill="none" stroke="#8fb2be" stroke-width="1.25" stroke-linecap="round">
+<g class="circuit" fill="none" stroke="#8fb2be" stroke-width="1.25" stroke-linecap="round">
 <path d="M0 179 89 132H137L206 168M71 221 165 171 189 171M15 242 118 188 147 188 220 149M62 106 124 140H168L192 153M90 62 148 93V118L188 139M151 281 218 246V223L256 203M392 151 474 108H527L574 84M361 140 464 85V68L502 48M382 172 435 143H480L556 103M371 200 479 256 509 256 553 279M398 187 452 216H497L573 256M395 172 473 213M312 236 366 265V279L418 307"/>
 <path stroke-dasharray="3 5" d="M40 87 116 126H148L213 161M135 264 203 228V204M345 96 414 57H458L511 29M407 153 480 191H515L564 218"/>
 </g>
 <use href="#node" x="89" y="132"/><use href="#node" x="118" y="188"/><use href="#node" x="151" y="281"/><use href="#node" x="366" y="265"/><use href="#node" x="479" y="256"/><use href="#node" x="480" y="143"/><use href="#node" x="502" y="48"/>
-<g transform="translate(287 101)">
+<g transform="translate(287 101)" class="processor">
 <use href="#plate" transform="translate(5 113)" fill="#355573" opacity=".32" filter="url(#blur)"/>
 <use href="#layer" transform="translate(0 88)" opacity=".76"/>
 <use href="#plate" transform="translate(0 77) scale(.91)" fill="#244157" opacity=".74" filter="url(#soft)"/>
