@@ -1,0 +1,137 @@
+{
+  "sections": [
+    {
+      "id": "principles",
+      "name": "基础原理",
+      "icon": "BookOpen",
+      "desc": "理解主模型与草稿模型如何协作。",
+      "pages": [
+        [
+          "intro",
+          "认识投机解码",
+          "Compass"
+        ],
+        [
+          "arch",
+          "DSpark 架构",
+          "Layers"
+        ],
+        [
+          "hidden",
+          "隐藏状态",
+          "Boxes"
+        ],
+        [
+          "demo",
+          "候选验证演示",
+          "Play",
+          "逐步观察接受、拒绝与修正的过程。"
+        ]
+      ]
+    },
+    {
+      "id": "practice",
+      "name": "训练与部署",
+      "icon": "Cpu",
+      "desc": "从准备数据到启动推理服务。",
+      "pages": [
+        [
+          "data",
+          "数据准备",
+          "Database"
+        ],
+        [
+          "train",
+          "草稿模型训练",
+          "Cpu"
+        ],
+        [
+          "deploy",
+          "推理部署",
+          "Server"
+        ],
+        [
+          "doc0",
+          "训练与部署指南",
+          "FileText"
+        ]
+      ]
+    },
+    {
+      "id": "evaluation",
+      "name": "性能评测",
+      "icon": "ChartSpline",
+      "desc": "区分训练估算和推理实测。",
+      "pages": [
+        [
+          "bench",
+          "评测方法",
+          "Gauge"
+        ],
+        [
+          "doc2",
+          "性能指标",
+          "ChartSpline"
+        ],
+        [
+          "lab",
+          "实验分析",
+          "Activity",
+          "查看不同训练阶段的接受率曲线和小样本压测结果。"
+        ],
+        [
+          "doc1",
+          "训练与服务接受率",
+          "FileText"
+        ],
+        [
+          "doc4",
+          "对照评测清单",
+          "List"
+        ]
+      ]
+    },
+    {
+      "id": "resources",
+      "name": "学习资源",
+      "icon": "LibraryBig",
+      "desc": "查阅论文导读和中英文术语。",
+      "pages": [
+        [
+          "doc3",
+          "DSpark 论文导读",
+          "BookOpen"
+        ],
+        [
+          "terms",
+          "术语速查",
+          "BookOpenText",
+          "查找常用缩写、训练参数和性能指标的中文解释。"
+        ]
+      ]
+    }
+  ],
+  "latest": [
+    {
+      "page": "arch",
+      "title": "DSpark 如何生成草稿？",
+      "subtitle": "从并行预测到顺序修正，看草稿模型如何在一次计算中提出多个候选词元。",
+      "art": "chip",
+      "link": "阅读原理"
+    },
+    {
+      "page": "lab",
+      "title": "如何读懂接受率曲线？",
+      "subtitle": "查看 Qwen3-8B × DSpark 的训练记录，了解训练估算与部署实测的区别。",
+      "art": "trend",
+      "link": "查看实验"
+    },
+    {
+      "page": "demo",
+      "title": "主模型如何验证草稿？",
+      "subtitle": "改变首次预测出错的位置，观察哪些词元被接受，哪些需要重新生成。",
+      "art": "tokens",
+      "link": "观看演示"
+    }
+  ]
+}
