@@ -140,8 +140,8 @@ function repoLink(){
  return url?`<a class="icbtn" href="${url}" target="_blank" rel="noopener" aria-label="GitHub 仓库">${ic('GitBranch')}</a>`:''
 }
 function newsMeta(f){
- if(f.paper)return readerMeta(f)
- return '<div class="newsMeta"><span class="newsKind">'+esc(f.kind)+'</span><span>'+esc(f.source)+'</span><time datetime="'+f.date+'">'+f.date+'</time></div>'
+ const kind=f.paper?(f.paper.license?'研究论文':'双语导读'):f.kind
+ return '<div class="newsMeta"><span class="newsKind">'+esc(kind)+'</span><span>'+esc(f.source)+'</span><time datetime="'+f.date+'">'+f.date+'</time></div>'
 }
 function newsPage(anchor,section){
  const list=frontier.items, entry=list.find(f=>f.id===anchor)
@@ -159,21 +159,44 @@ function newsPage(anchor,section){
  }
  const tabs=['全部','双语阅读','论文解读','版本更新']
  main.innerHTML='<div class="page newsPage">'+crumb()+'<div class="between wrap newsHead"><h1 class="title">前沿追踪</h1><span>中文内容更新至 '+frontier.reviewed+'</span></div>'+
- paperShelf(list)+makeSpotlight()+'<div class="newsColumns"><section class="curated"><h2>精选内容</h2>'+
- '<div class="between newsTools"><div role="group" aria-label="内容类型">'+tabs.map(t=>'<button>'+t+'</button>').join('')+'</div><span id="newsCount" aria-live="polite"></span></div>'+
- '<div class="newsList"></div></section>'+sourcePanel()+'</div></div>'
+ paperShelf(list)+makeSpotlight()+'<div class="newsColumns"><section class="curated"><div class="streamHead"><h2>精选内容</h2><span id="newsCount" aria-live="polite"></span></div>'+
+ '<div class="between newsTools"><div role="group" aria-label="内容类型">'+tabs.map(t=>'<button>'+t+'</button>').join('')+'</div></div>'+
+ '<div class="newsList" role="region" aria-label="精选文章" tabindex="0"></div></section>'+sourcePanel()+'</div></div>'
  $$('.focusTabs button').forEach(b=>b.onclick=()=>switchFocus(b.dataset.key))
  switchFocus(focusName)
- wireSources()
- const buttons=$$('.newsTools button')
+ const saved=history.state?.frontierView
+ wireSources(saved)
+ const buttons=$$('.newsTools button'),rows=$('.newsList')
+ let active=0
  function filter(i){
    buttons.forEach((button,k)=>button.setAttribute('aria-pressed',k===i))
    const matches=list.filter(f=>!i||f.kind===tabs[i])
+   active=i
+   rows.scrollTop=0
    $('#newsCount').textContent=matches.length+' 条'
-   $('.newsList').innerHTML=matches.map(f=>'<a class="newsRow" href="#frontier/'+f.id+'"><div>'+newsMeta(f)+'<h2>'+esc(f.title)+'</h2><p>'+esc(f.summary)+'</p></div>'+ic('ArrowRight')+'</a>').join('')
+   rows.innerHTML=matches.map(f=>'<a class="newsRow" href="#frontier/'+f.id+'"><div>'+newsMeta(f)+'<h2>'+esc(f.title)+'</h2><p>'+esc(f.summary)+'</p></div>'+ic('ArrowRight')+'</a>').join('')
  }
  buttons.forEach((b,i)=>b.onclick=()=>filter(i))
- filter(0)
+ filter(saved?.filter??0)
+ if(saved){
+   rows.scrollTop=saved.curated
+   window.scrollTo({top:saved.page,behavior:'instant'})
+ }
+ const scrollLists=[rows,$('#feedRows')]
+ const showMore=el=>el.classList.toggle('hasMore',el.scrollTop+el.clientHeight<el.scrollHeight-2)
+ const resize=new ResizeObserver(entries=>entries.forEach(({target})=>showMore(target)))
+ const changes=new MutationObserver(entries=>entries.forEach(({target})=>showMore(target)))
+ for(const el of scrollLists){
+   el.addEventListener('scroll',()=>showMore(el),{passive:true})
+   resize.observe(el)
+   changes.observe(el,{childList:true})
+ }
+ cleanup=()=>{resize.disconnect();changes.disconnect()}
+ rows.addEventListener('click',e=>{
+   if(!e.target.closest('a')||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return
+   const frontierView={filter:active,curated:rows.scrollTop,source:$('#feedSelect').value,feed:$('#feedRows').scrollTop,page:scrollY}
+   history.replaceState({...history.state,frontierView},'')
+ })
 }
 function aboutPage(){
  const repo=repoUrl()

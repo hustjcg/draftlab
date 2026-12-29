@@ -37,9 +37,6 @@
 .dlText .dlBib{padding-left:25px}
 .dlBib li{padding:9px 0;font-size:15px}
 .dlBib li div{font-size:13px;line-height:1.55;color:var(--sub)}
-@media(max-width:1080px){
- .curated:has(.newsTools) .newsTools{justify-content:space-between;gap:5px}
-}
 @media(max-width:680px){
  .focusTabs{flex-wrap:wrap;gap:0 6px}
  .focusTabs b{display:none}

@@ -29,28 +29,25 @@ function makeSpotlight(){
  return `<section class="focusZone"><div class="focusTabs" role="group" aria-label="切换专题"><b>本期焦点</b>${highlights.map(([key,topic])=>`<button data-key="${key}">${topic}</button>`).join('')}</div><div id="featureBox" aria-live="polite"></div></section>`
 }
 function sourcePanel(){
- return `<section class="sources"><div class="between"><h2>原文速递</h2><button id="pullFeed" class="smalllink" title="向 OpenAlex 和 GitHub 请求公开信息">${ic('RotateCcw')} 拉取最新</button></div>
- <p class="feedStatus" role="status"></p>
- <div class="between"><select aria-label="筛选原文来源" id="feedSelect"><option value="all">全部来源</option><option value="papers">研究文献</option><option value="github">框架发布</option></select><span id="feedCount"></span></div>
- <div id="feedRows"></div><button id="feedMore" class="smalllink">查看更多 ${ic('ChevronDown')}</button>
+ return `<section class="sources"><div class="between"><div class="streamHead"><h2>原文速递</h2><span id="feedCount" aria-live="polite"></span></div><button id="pullFeed" class="smalllink" title="向 OpenAlex 和 GitHub 请求公开信息">${ic('RotateCcw')} 拉取最新</button></div>
+ <div class="feedTools"><select aria-label="筛选原文来源" id="feedSelect"><option value="all">全部来源</option><option value="papers">研究文献</option><option value="github">框架发布</option></select><span class="feedStatus" role="status"></span></div>
+ <div id="feedRows" role="region" aria-label="原文列表" tabindex="0"></div>
  <p class="feedNote">收录 OpenAlex 索引与 4 个 GitHub 项目的公开元数据。标题直达外部来源，论文和存档可能未经同行评审。仅点击拉取时联网。</p></section>`
 }
-function wireSources(){
- const panel=$('.sources'),btn=$('#pullFeed'),select=$('#feedSelect'),more=$('#feedMore')
- let limit=5
+function wireSources(saved){
+ const panel=$('.sources'),btn=$('#pullFeed'),select=$('#feedSelect'),rows=$('#feedRows')
+ if(saved)select.value=saved.source
  function draw(){
   const articles=currentFeed.items.filter(f=>{
    if(!/^https:\/\/(?:doi\.org\/10\.|arxiv\.org\/abs\/|github\.com\/(?:vllm-project|sgl-project)\/)/i.test(f.url))return false
    return select.value==='all'||(select.value==='papers')===(f.provider==='OpenAlex')
   })
-  panel.querySelector('.feedStatus').textContent=pendingFeed?'正在查询 OpenAlex 和 GitHub…':feedNotice||'内置快照 · '+currentFeed.checked
+  panel.querySelector('.feedStatus').textContent=pendingFeed?'正在查询 OpenAlex 和 GitHub…':feedNotice||'快照 · '+currentFeed.checked
   btn.disabled=!!pendingFeed
   panel.querySelector('#feedCount').textContent=articles.length+' 条'
-  panel.querySelector('#feedRows').innerHTML=articles.slice(0,limit).map(f=>`<a class="feedRow" target="_blank" rel="noopener noreferrer" href="${esc(f.url)}"><div class="between"><span>${esc(f.source)}</span><time>${esc(f.date)}</time></div><div>${esc(f.title)} ${ic('ArrowUpRight')}</div></a>`).join('')||'<p>这个来源暂时没有匹配记录。</p>'
-  more.hidden=limit>=articles.length
+  rows.innerHTML=articles.map(f=>`<a class="feedRow" target="_blank" rel="noopener noreferrer" href="${esc(f.url)}"><div class="between"><span>${esc(f.source)}</span><time>${esc(f.date)}</time></div><div>${esc(f.title)}&nbsp;${ic('ArrowUpRight')}</div></a>`).join('')||'<p>这个来源暂时没有匹配记录。</p>'
  }
- select.onchange=()=>{limit=5;draw()}
- more.onclick=()=>{limit+=5;draw()}
+ select.onchange=()=>{rows.scrollTop=0;draw()}
  btn.onclick=()=>{
   if(pendingFeed)return
   const old=new Set(currentFeed.items.map(i=>i.url))
@@ -60,11 +57,12 @@ function wireSources(){
    currentFeed=data
    const time=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})
    feedNotice=time+' 已查询 · 新增 '+added+' 条'+(n?' · '+n+' 个来源未更新':' · 5 个来源')
-   limit=5;select.value='all'
+   rows.scrollTop=0;select.value='all'
   }).catch(()=>{feedNotice='更新失败，已保留上次结果'}).finally(()=>{pendingFeed=null})
   draw()
   pendingFeed.then(draw)
  }
  draw()
+ if(saved)rows.scrollTop=saved.feed
  if(pendingFeed)pendingFeed.then(draw)
 }
