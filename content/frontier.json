@@ -31,7 +31,8 @@
           "署名 4.0 国际许可协议",
           "https://creativecommons.org/licenses/by/4.0/"
         ]
-      ]
+      ],
+      "topic": "无历史起草"
     },
     {
       "id": "plateautree",
@@ -341,7 +342,8 @@
           "英文论文（PDF）",
           "https://arxiv.org/pdf/2611.34776v1"
         ]
-      ]
+      ],
+      "topic": "共享稀疏缓存"
     },
     {
       "id": "dmtp",
@@ -365,7 +367,8 @@
           "作者代码",
           "https://github.com/Sylvan820/sglang-dmtp"
         ]
-      ]
+      ],
+      "topic": "首词元预测"
     },
     {
       "id": "freelong",
@@ -385,7 +388,8 @@
           "英文论文（PDF）",
           "https://arxiv.org/pdf/2612.03576v1"
         ]
-      ]
+      ],
+      "topic": "长上下文"
     },
     {
       "id": "dspine",
@@ -405,7 +409,8 @@
           "英文论文（PDF）",
           "https://arxiv.org/pdf/2609.36173v2"
         ]
-      ]
+      ],
+      "topic": "相邻因果注入"
     },
     {
       "id": "mmflash",
@@ -433,7 +438,8 @@
           "项目主页",
           "https://fscdc.github.io/MMFlash/"
         ]
-      ]
+      ],
+      "topic": "视觉语言模型"
     }
   ]
 }

@@ -1,13 +1,6 @@
 // The same sequence of blocks drives both languages and keeps section links stable.
 let paperLanguage='zh'
 try{if(localStorage.getItem('draftlab-reader')==='en')paperLanguage='en'}catch{}
-function paperShelf(items){
- const label={mmflash:'视觉语言模型',dfly2:'共享稀疏缓存',dmtp:'首词元 · 导读',freelong:'长上下文',dlite:'无历史起草',dspine:'相邻因果注入'}
- return '<nav class="paperShelf" aria-label="双语阅读"><div>双语阅读<small>中文 / English</small></div>'+Object.keys(label).map(id=>{
-  const f=items.find(x=>x.id===id)
-  return `<a href="#frontier/${id}"><strong>${f.short} ${ic('ArrowRight')}</strong><small>${label[id]}</small></a>`
- }).join('')+'</nav>'
-}
 function readerMeta(f,en=false){
  const kind=f.paper.license?(en?'Research paper':'研究论文'):(en?'Reading guide':'双语导读')
  return `<div class="newsMeta"><span class="newsKind">${kind}</span><a target="_blank" rel="noopener noreferrer" href="${esc(f.refs[0][1])}">${esc(f.source)} ↗</a><time>${f.date}</time></div>`
@@ -69,7 +62,7 @@ function paperContents(f,en){
 function openReader(f,section){
  const path='frontier/'+f.id,p=f.paper
  main.innerHTML=`<div class="page readingNews bilingual">
- <div class="between articlebar"><nav class="crumb" aria-label="当前位置"><a href="#home">首页</a>${ic('ChevronRight')}<a href="#frontier">前沿追踪</a>${ic('ChevronRight')}<a aria-current="page" href="#${path}">${f.short}</a></nav>
+ <div class="between articlebar"><nav class="crumb" aria-label="当前位置"><a href="#home">首页</a>${ic('ChevronRight')}<a href="#frontier">前沿追踪</a>${ic('ChevronRight')}<a href="#frontier/papers">双语论文库</a>${ic('ChevronRight')}<a aria-current="page" href="#${path}">${f.short}</a></nav>
  <button id="share" class="smalllink">${ic('Link')}复制链接</button></div>
  <div class="reading"><article class="paper panel">
  <div class="readerBar"><div id="readerTag"></div><div class="language" role="group" aria-label="阅读语言 / Language"><button lang="zh-CN" data-lang="zh">中文</button><button lang="en" data-lang="en">English</button></div></div>

@@ -73,6 +73,12 @@ node build.cjs --check
 - `docs/index.html` 是可独立分发的完整网页。修改源文件后重新构建。
 - `vendor/` 保留 Marked 和 Lucide 的许可文件。
 
+### 内容增多时如何维护
+
+展示数量统一在 [src/catalog.js](src/catalog.js) 的 `limits` 中调整。双语论文按发表日期倒序排列，前沿追踪显示前三篇，完整目录位于 [双语论文库](https://hustjcg.github.io/draftlab/#frontier/papers)。添加双语条目时，在 [content/frontier.json](content/frontier.json) 填写元数据，在 [content/papers](content/papers) 放入正文和配图数据。可选的 `topic` 字段用于展示主题，其余条目默认使用关联知识页名称。保留 `papers` 作为论文库路由，不用它作为文章 ID。
+
+首页选取轮播配置的前三项和知识体系的前四个栏目。其余内容从全部目录、前沿追踪或搜索进入。栏目、术语、论文、精选内容、原文速递和全站搜索共用分页控件，超过五页时可选页码直达。单文件预览仍内嵌论文全文和图片，分页只控制展示数量。
+
 ## 通过 GitHub Pages 分享
 
 将本项目根目录作为仓库根目录，推送到 `main` 分支。在仓库 **Settings → Pages** 中选择 **Deploy from a branch**，设置 `main` 和 `/docs`，点击 **Save**。[GitHub Pages 发布说明](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)

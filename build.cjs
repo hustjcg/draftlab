@@ -36,7 +36,7 @@ const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&new Date(d).toISOString().slic
 const ids=new Set()
 if(!validDate(frontier.reviewed)||!frontier.items.length)throw Error('Check frontier date and items')
 for(const item of frontier.items){
-  if(!/^[a-z0-9-]+$/.test(item.id)||ids.has(item.id)||!pages.has(item.related))throw Error('Check frontier id or related page '+item.id)
+  if(item.id==='papers'||!/^[a-z0-9-]+$/.test(item.id)||ids.has(item.id)||!pages.has(item.related))throw Error('Check frontier id or related page '+item.id)
   ids.add(item.id)
   if(!validDate(item.date)||item.date>frontier.reviewed||!['版本更新','论文解读','双语阅读'].includes(item.kind))throw Error('Check frontier metadata '+item.id)
   const keys=['source','title','short','summary']
@@ -76,7 +76,7 @@ for(const a of gallery){
 }
 const feedSnapshot=JSON.parse(read('content/feed.json'))
 if(!validDate(feedSnapshot.checked)||!feedSnapshot.items.length)throw Error('Check feed snapshot')
-const js='const gallery='+json(gallery)+',docs='+json(docs)+',icons='+json(icons)+',dataset='+json(trend)+',navigation='+json(navigation)+',frontier='+json(frontier)+',feedSnapshot='+json(feedSnapshot)+';\n'+read('src/feed.js')+'\n'+read('src/frontier.js')+'\n'+read('src/gallery.js')+'\n'+read('src/footer.js')+'\n'+read('src/home.js')+'\n'+read('src/reader.js')+'\n'+read('src/app.js')
+const js='const gallery='+json(gallery)+',docs='+json(docs)+',icons='+json(icons)+',dataset='+json(trend)+',navigation='+json(navigation)+',frontier='+json(frontier)+',feedSnapshot='+json(feedSnapshot)+';\n'+read('src/catalog.js')+'\n'+read('src/feed.js')+'\n'+read('src/frontier.js')+'\n'+read('src/gallery.js')+'\n'+read('src/footer.js')+'\n'+read('src/home.js')+'\n'+read('src/reader.js')+'\n'+read('src/app.js')
 new Function(js)
 const output=`<!doctype html>
 <html lang="zh-CN">
@@ -86,7 +86,7 @@ const output=`<!doctype html>
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="DraftLab 投机解码中文技术指南。从逐步演示、DSpark 架构到训练部署与性能评测。">
 <title>DraftLab · 投机解码中文技术指南</title>
-<style>${read('src/ui.css')}\n${read('src/public.css')}\n${read('src/frontier.css')}\n${read('src/gallery.css')}\n${read('src/home.css')}\n${read('src/footer.css')}\n${read('src/header.css')}\n${read('src/translation.css')}\n${read('src/reader.css')}${read('src/turn.css')}</style>
+<style>${read('src/ui.css')}\n${read('src/public.css')}\n${read('src/frontier.css')}\n${read('src/gallery.css')}\n${read('src/home.css')}\n${read('src/footer.css')}\n${read('src/header.css')}\n${read('src/translation.css')}\n${read('src/reader.css')}${read('src/turn.css')}\n${read('src/catalog.css')}\n${read('src/spotlight.css')}</style>
 </head>
 <body>
 <header id="header"></header>

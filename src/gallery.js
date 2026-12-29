@@ -49,11 +49,12 @@ document.addEventListener('click',e=>{
  const button=e.target.closest('[data-figure]')
  if(button)expandFigure(gallery.find(a=>a.id===button.dataset.figure))
 })
+const homeSlides=gallery.slice(0,limits.slides)
 function galleryHome(){
  return `<section class="deck" tabindex="0" aria-label="论文精选" aria-roledescription="轮播">
  <div id="slide"></div>
  <div class="controls">
- <div class="pickers" role="group" aria-label="选择论文并停留，再次点击当前编号恢复自动切换">${gallery.map((a,i)=>`<button data-slide="${i}" aria-label="切换至 ${esc(a.name)}"><i>0${i+1}</i><span>${esc(a.name)}</span><em></em></button>`).join('')}</div>
+ <div class="pickers" role="group" aria-label="选择论文并停留，再次点击当前编号恢复自动切换">${homeSlides.map((a,i)=>`<button data-slide="${i}" aria-label="切换至 ${esc(a.name)}"><i>0${i+1}</i><span>${esc(a.name)}</span><em></em></button>`).join('')}</div>
  </div></section>`
 }
 function wireCarousel(){
@@ -63,8 +64,8 @@ function wireCarousel(){
  let current=0,playing=!reduce,elapsed=0,last=performance.now(),drag=null,ignoreClick=false
  let progress
  function show(n,dir=0,axis='X'){
-   current=(n+gallery.length)%gallery.length
-   const a=gallery[current],f=frontier.items.find(x=>x.id===a.id)
+   current=(n+homeSlides.length)%homeSlides.length
+   const a=homeSlides[current],f=frontier.items.find(x=>x.id===a.id)
    const {paper,credit}=paperFigure(a)
    slide.style.transform=''
    slide.innerHTML=`<div class="featureText">
@@ -78,7 +79,7 @@ function wireCarousel(){
      b.setAttribute('aria-pressed',i===current)
      const verb=i===current&&!playing?'恢复自动切换':'停留在此篇'
      b.title=verb
-     b.setAttribute('aria-label',gallery[i].name+'，'+verb)
+     b.setAttribute('aria-label',homeSlides[i].name+'，'+verb)
      b.querySelector('em').style.transform='scaleX(0)'
    })
    slide.setAttribute('aria-live',playing?'off':'polite')
@@ -135,7 +136,7 @@ function wireCarousel(){
  show(0)
  timer=setInterval(tick,40)
  return {
-   canStep(dir){return current+dir>=0&&current+dir<gallery.length},
+   canStep(dir){return current+dir>=0&&current+dir<homeSlides.length},
    step
  }
 }

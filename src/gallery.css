@@ -51,9 +51,6 @@
 .excerpt a{font-size:13px}
 .excerpt blockquote{font:17px/1.55 Georgia,serif;margin:4px 0 0;overflow-wrap:anywhere;color:var(--ink);padding:0;background:none;border:none}
 .original{margin:24px 0 0}
-#featureBox .excerpt{margin-top:13px}
-#featureBox .excerpt blockquote{font-size:15px}
-#featureBox .smalllink{margin-top:12px}
 @media(max-width:1050px){
  #slide{grid-template-columns:45% 51%}
  .plateCredit{font-size:11px}

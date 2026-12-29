@@ -38,10 +38,10 @@ function overview(){
  </section>`
 }
 function home(){
- const map=sections.map(s=>`<div class="mapGroup">
+ const map=sections.slice(0,limits.map).map(s=>`<div class="mapGroup">
   <a class="groupHead" href="#${s.id}">${ic(s.icon)}<h3>${esc(s.name)}</h3>${ic('ArrowUpRight')}</a>
   <p>${esc(s.desc)}</p>
-  <div class="groupLinks">${s.pages.map(([id,t])=>`<a href="#${id}">${esc(t)}</a>`).join('')}</div>
+  <div class="groupLinks">${s.pages.slice(0,s.pages.length>limits.links?limits.links-1:limits.links).map(([id,t])=>`<a href="#${id}">${esc(t)}</a>`).join('')}${s.pages.length>limits.links?`<a class="allInGroup" href="#${s.id}">全部 ${s.pages.length} ›</a>`:''}</div>
  </div>`).join('')
  return overview()+`
  <section class="scene research" aria-labelledby="researchTitle">

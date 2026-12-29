@@ -46,7 +46,8 @@ function updateRail(){
   const row=(id,title,icon)=>`<a href="#${id}" class="railLink">${ic(icon)}<span>${esc(title)}</span></a>`
   rail.innerHTML=row('frontier','前沿追踪','Activity')+
    '<div class="railLabel">知识体系</div>'+
-   sections.map(s=>row(s.id,s.name,s.icon)).join('')
+   sections.slice(0,limits.groups).map(s=>row(s.id,s.name,s.icon)).join('')+
+   (sections.length>limits.groups?row('library','全部目录','List'):'')
  }
  const group=sectionFor(route)?.id||route
  const old=rail.querySelector('[aria-current]'),current=rail.querySelector('a[href="#'+group+'"]')
@@ -114,7 +115,7 @@ document.addEventListener('pointermove',e=>{
  btn.style.setProperty('--py',(e.clientY-rect.top)+'px')
 })
 document.addEventListener('click',e=>{
- const button=e.target.closest('.btn,.icbtn,.search,.decodeSwitch button,.seg button,.newsTools button,.focusTabs button,.pickers button')
+ const button=e.target.closest('.btn,.icbtn,.search,.decodeSwitch button,.seg button,.pickers button')
  if(!button||quietUI.matches)return
  button.animate([{scale:'.95'},{scale:'1.025',offset:.58},{scale:'1'}],{duration:260,easing:'ease-out'})
 },true)
@@ -144,6 +145,7 @@ function newsMeta(f){
  return '<div class="newsMeta"><span class="newsKind">'+esc(kind)+'</span><span>'+esc(f.source)+'</span><time datetime="'+f.date+'">'+f.date+'</time></div>'
 }
 function newsPage(anchor,section){
+ if(anchor==='papers')return paperCatalog()
  const list=frontier.items, entry=list.find(f=>f.id===anchor)
  if(entry){
    const f=entry
@@ -159,25 +161,28 @@ function newsPage(anchor,section){
  }
  const tabs=['全部','双语阅读','论文解读','版本更新']
  main.innerHTML='<div class="page newsPage">'+crumb()+'<div class="between wrap newsHead"><h1 class="title">前沿追踪</h1><span>中文内容更新至 '+frontier.reviewed+'</span></div>'+
- paperShelf(list)+makeSpotlight()+'<div class="newsColumns"><section class="curated"><div class="streamHead"><h2>精选内容</h2><span id="newsCount" aria-live="polite"></span></div>'+
+ makeSpotlight()+paperShelf(list)+'<div class="newsColumns"><section class="curated"><div class="streamHead"><h2>精选内容</h2><span id="newsCount" aria-live="polite"></span></div>'+
  '<div class="between newsTools"><div role="group" aria-label="内容类型">'+tabs.map(t=>'<button>'+t+'</button>').join('')+'</div></div>'+
- '<div class="newsList" role="region" aria-label="精选文章" tabindex="0"></div></section>'+sourcePanel()+'</div></div>'
- $$('.focusTabs button').forEach(b=>b.onclick=()=>switchFocus(b.dataset.key))
- switchFocus(focusName)
+ '<div class="newsList" role="region" aria-label="精选文章" tabindex="0"></div>'+pager('精选内容')+'</section>'+sourcePanel()+'</div></div>'
+ wireFocus()
  const saved=history.state?.frontierView
- wireSources(saved)
+ const feedView=wireSources(saved)
  const buttons=$$('.newsTools button'),rows=$('.newsList')
  let active=0
- function filter(i){
+ const view=paginate($('.curated .pager'),limits.news,entries=>{
+   rows.scrollTop=0
+   rows.innerHTML=entries.map(f=>'<a class="newsRow" href="#frontier/'+f.id+'"><div>'+newsMeta(f)+'<h2>'+esc(f.title)+'</h2><p>'+esc(f.summary)+'</p></div>'+ic('ArrowRight')+'</a>').join('')
+ })
+ function filter(i,page=0){
    buttons.forEach((button,k)=>button.setAttribute('aria-pressed',k===i))
    const matches=list.filter(f=>!i||f.kind===tabs[i])
    active=i
    rows.scrollTop=0
    $('#newsCount').textContent=matches.length+' 条'
-   rows.innerHTML=matches.map(f=>'<a class="newsRow" href="#frontier/'+f.id+'"><div>'+newsMeta(f)+'<h2>'+esc(f.title)+'</h2><p>'+esc(f.summary)+'</p></div>'+ic('ArrowRight')+'</a>').join('')
+   view.set(matches,page)
  }
  buttons.forEach((b,i)=>b.onclick=()=>filter(i))
- filter(saved?.filter??0)
+ filter(saved?.filter??0,saved?.curatedPage)
  if(saved){
    rows.scrollTop=saved.curated
    window.scrollTo({top:saved.page,behavior:'instant'})
@@ -192,9 +197,9 @@ function newsPage(anchor,section){
    changes.observe(el,{childList:true})
  }
  cleanup=()=>{resize.disconnect();changes.disconnect()}
- rows.addEventListener('click',e=>{
+ $('.newsPage').addEventListener('click',e=>{
    if(!e.target.closest('a')||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return
-   const frontierView={filter:active,curated:rows.scrollTop,source:$('#feedSelect').value,feed:$('#feedRows').scrollTop,page:scrollY}
+   const frontierView={filter:active,curatedPage:view.page,feedPage:feedView.page,curated:rows.scrollTop,source:$('#feedSelect').value,feed:$('#feedRows').scrollTop,page:scrollY}
    history.replaceState({...history.state,frontierView},'')
  })
 }
@@ -306,21 +311,39 @@ function wirePaper(anchor,path=route){
  }
 }
 function collection(topic){
- if(!topic)return crumb()+'<h1 class="title">全部目录</h1><div class="directory">'+sections.map(s=>
+ if(!topic)return crumb()+'<h1 class="title">全部目录</h1><div class="directory"></div>'+pager('全部目录')
+ return crumb()+heading(esc(topic.name),esc(topic.desc))+'<div class="topicPages"></div>'+pager('栏目')
+}
+function wireDirectory(anchor){
+ const at=sections.findIndex(s=>s.id===anchor)
+ const view=paginate($('.page .pager'),limits.groups,items=>{
+ $('.directory').innerHTML=items.map(s=>
  '<section class="panel" id="directory-'+s.id+'"><h2><a class="row" href="#'+s.id+'">'+ic(s.icon)+esc(s.name)+'</a></h2>'+
- s.pages.map(([key,t])=>'<a class="between item" href="#'+key+'">'+esc(t)+ic('ChevronRight')+'</a>').join('')+'</section>').join('')+'</div>'
- return crumb()+heading(esc(topic.name),esc(topic.desc))+topic.pages.map(([key,t,icon,blurb])=>{
+ s.pages.slice(0,limits.directory).map(([key,t])=>'<a class="between item" href="#'+key+'">'+esc(t)+ic('ChevronRight')+'</a>').join('')+(s.pages.length>limits.directory?'<a class="smalllink" href="#'+s.id+'">全部 '+s.pages.length+' 篇 '+ic('ArrowRight')+'</a>':'')+'</section>').join('')
+ },page=>{keepView({groupPage:page});topOfList()})
+ view.set(sections,history.state?.groupPage??Math.max(0,Math.floor(at/limits.groups)))
+}
+function wireTopic(topic){
+ const view=paginate($('.page .pager'),limits.topics,items=>{
+ $('.topicPages').innerHTML=items.map(([key,t,icon,blurb])=>{
   const doc=key.startsWith('doc')?docs[Number(key.slice(3))]:null
   return '<a href="#'+key+'" class="docrow"><span class="glyph">'+ic(icon)+'</span><div><h3>'+esc(t)+'</h3><p class="sub">'+esc(blurb||doc?.summary||lessons[key]?.[1]||'')+'</p></div><span class="end">'+ic('ChevronRight')+'</span></a>'
  }).join('')
+ },page=>{keepView({topicPage:page});topOfList()})
+ view.set(topic.pages,history.state?.topicPage)
 }
 function terms(anchor){
  main.innerHTML=`<div class="page">${crumb()}${heading('术语速查','查阅常用缩写、训练参数和性能指标的中文解释。')}<input class="field" id="termq" placeholder="搜索术语，例如 TTFT、接受率、隐藏状态" aria-label="筛选术语"><div class="glossary"></div></div>`
- function filter(){
- let q=$('#termq').value.trim().toLowerCase()
- $('.glossary').innerHTML=defs.map(([en,cn,txt,ref],i)=>[en,cn,txt].join(' ').toLowerCase().includes(q)?`<section class="gloss" id="term${i}"><h3>${en} <span class="sub">· ${cn}</span></h3><p class="muted">${txt}</p><a class="smalllink" href="#${ref}">${names[ref]} ${ic('ArrowRight')}</a></section>`:'').join('')||'<div class="empty">没有匹配的术语，试试其他关键词。</div>'
+ $('.glossary').insertAdjacentHTML('afterend',pager('术语'))
+ const view=paginate($('.page .pager'),limits.terms,items=>{
+  $('.glossary').innerHTML=items.map(({def:[en,cn,txt,ref],i})=>`<section class="gloss" id="term${i}"><h3>${en} <span class="sub">· ${cn}</span></h3><p class="muted">${txt}</p><a class="smalllink" href="#${ref}">${names[ref]} ${ic('ArrowRight')}</a></section>`).join('')||'<div class="empty">没有匹配的术语，试试其他关键词。</div>'
+ },topOfList)
+ function filter(page=0){
+  const q=$('#termq').value
+  view.set(defs.map((def,i)=>({def,i})).filter(({def})=>matchesText(q,...def.slice(0,3))),page)
  }
- $('#termq').oninput=filter;filter()
+ $('#termq').oninput=()=>filter()
+ filter(/^\d+$/.test(anchor)?Math.floor(Number(anchor)/limits.terms):0)
  if(anchor!==undefined){const el=document.getElementById('term'+anchor);if(el){el.classList.add('flash');el.scrollIntoView({block:'center'})}}
 }
 function simulator(){
@@ -365,25 +388,33 @@ function lab(){
  $('#big').onclick=()=>choose(true);$('#tiny').onclick=()=>choose(false);choose(true)
 }
 const index=nav.filter(v=>!v[0].startsWith('doc')).map(([key,i,t])=>[key,i,t,(lessons[key]||[]).flat().join(' ')])
-frontier.items.forEach(f=>index.push(['frontier/'+f.id,'Activity',f.title,[f.source,f.kind,f.short,f.paper?.title,f.paper?.authors,f.translation?.search,f.paper?.rows.map(r=>[r.zh,r.en].join(' ')).join(' '),f.quote,f.summary,f.body,f.idea,f.limit,f.tip,...f.refs.map(([label])=>label)].join(' ')]))
+frontier.items.forEach(f=>index.push(['frontier/'+f.id,'Activity',f.title,[f.source,f.kind,f.short,f.topic,f.paper?.title,f.paper?.authors,f.translation?.search,f.paper?.rows.map(r=>[r.zh,r.en].join(' ')).join(' '),f.quote,f.summary,f.body,f.idea,f.limit,f.tip,...f.refs.map(([label])=>label)].join(' ')]))
+index.push(['frontier/papers','BookOpen','双语论文库','双语阅读 全部论文 中文 English'])
 defs.forEach(([en,cn,txt],i)=>index.push(['terms/'+i,'BookOpenText',en+' · '+cn,txt]))
 docs.forEach((d,i)=>{const template=document.createElement('template');template.innerHTML=d.html;const el=template.content;let a=['doc'+i,'FileText',d.name,''];let h=0
  for(const child of el.children){if(child.tagName==='H2'){index.push(a);a=['doc'+i+'/'+h++,'FileText',child.textContent+' · '+d.name,'']}a[3]+=child.textContent+' '}index.push(a)})
 function openFinder(){
  if(finder.open)return
- finder.innerHTML=`<div class="row query">${ic('Search')}<input id="q" placeholder="搜索知识库、文档正文和术语" autocomplete="off" aria-label="搜索知识库"><button class="icbtn" id="close" aria-label="关闭">${ic('X')}</button></div><div class="results"></div>`
- let at=0
- function find(){
- at=0;let q=$('#q').value.trim().toLowerCase()
- let result=q?index.filter(r=>(r[2]+' '+r[3]).toLowerCase().includes(q)).sort((a,b)=>Number(b[2].toLowerCase().includes(q))-Number(a[2].toLowerCase().includes(q))).slice(0,35):['intro','demo','arch','lab','doc0','doc1'].map(k=>index.find(t=>t[0]===k))
- $('.results').innerHTML='<div class="sub">'+(q?'搜索结果':'推荐阅读')+'</div>'+result.map(([r,i,t,body],j)=>{let p=Math.max(0,body.toLowerCase().indexOf(q)-23);return `<a class="rec ${j===0?'focus':''}" href="#${r}">${ic(i)}<div><b>${esc(t)}</b><small>${esc(body.slice(p,p+110)||'打开页面')}</small></div>${ic('ArrowUpRight','end')}</a>`}).join('')+(!result.length?'<div class="empty">未找到匹配内容，试试“接受率”或“训练”。</div>':'')
+ finder.innerHTML=`<div class="row query">${ic('Search')}<input id="q" placeholder="搜索知识库、文档正文和术语" autocomplete="off" aria-label="搜索知识库"><button class="icbtn" id="close" aria-label="关闭">${ic('X')}</button></div><div class="results"></div>${pager('搜索结果')}`
+ let at=0,q='',total=0
+ const view=paginate($('#finder .pager'),limits.results,result=>{
+ at=0
+ $('.results').scrollTop=0
+ $('.results').innerHTML='<div class="sub">'+(q?'搜索结果 · '+total:'推荐阅读')+'</div>'+result.map(([r,i,t,body],j)=>{let p=Math.max(0,body.toLowerCase().indexOf(q)-23);return `<a class="rec ${j===0?'focus':''}" href="#${r}">${ic(i)}<div><b>${esc(t)}</b><small>${esc(body.slice(p,p+110)||'打开页面')}</small></div>${ic('ArrowUpRight','end')}</a>`}).join('')+(!result.length?'<div class="empty">未找到匹配内容，试试“接受率”或“训练”。</div>':'')
  $$('.rec').forEach(a=>a.onclick=()=>finder.close())
+ })
+ function find(){
+ q=$('#q').value.trim().toLowerCase()
+ let result=q?index.filter(r=>(r[2]+' '+r[3]).toLowerCase().includes(q)).sort((a,b)=>Number(b[2].toLowerCase().includes(q))-Number(a[2].toLowerCase().includes(q))):['intro','demo','arch','lab','doc0','doc1'].map(k=>index.find(t=>t[0]===k))
+ total=result.length
+ view.set(result)
  }
  $('#close').onclick=()=>finder.close();finder.onclick=e=>{if(e.target===finder)finder.close()}
  $('#q').oninput=find;$('#q').onkeydown=e=>{if(e.isComposing)return;let links=$$('.rec');if(!links.length)return;if(e.key==='Enter'){links[at].click()}if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();links[at].classList.remove('focus');at=(at+(e.key==='ArrowDown'?1:-1)+links.length)%links.length;links[at].classList.add('focus');links[at].scrollIntoView({block:'nearest'})}}
  find();finder.showModal();$('#q').focus()
 }
 function render(){
+ openFilter?.hide()
  const previous=route
  clearTimeout(notice);$("#toast").style.display="none";clearInterval(timer);cleanup?.();cleanup=null;closeMenu();if(finder.open)finder.close()
  let [r,anchor,section]=location.hash.slice(1).split('/')
@@ -401,12 +432,14 @@ function render(){
  const topic=sections.find(s=>s.id===route)
  let html=topic?collection(topic):route==='home'?home():route==='library'?collection():route==='about'?aboutPage():lessons[route]?lesson(route):paper(docs[+route.slice(3)].name,docs[+route.slice(3)].html)
  main.innerHTML='<div class="page">'+html+'</div>'
- if(route==='library'&&sections.some(s=>s.id===anchor)){
+ if(route==='library')wireDirectory(anchor)
+ if(route==='library'&&sections.some(s=>s.id===anchor)&&document.getElementById('directory-'+anchor)){
    const group=document.getElementById('directory-'+anchor)
    group.classList.add('selectedGroup')
    group.scrollIntoView({block:'nearest'})
    group.querySelector('h2 a').focus({preventScroll:true})
  }
+ if(topic)wireTopic(topic)
  if(route==='home')wireHome(anchor)
  if($('.paper'))wirePaper(anchor)
 }
