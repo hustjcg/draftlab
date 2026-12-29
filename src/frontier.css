@@ -14,7 +14,7 @@
 #featureBox p{color:var(--sub);font-size:15px;line-height:1.8;max-width:35em}
 #featureBox .smalllink{margin-top:19px;color:var(--accent);width:fit-content;font-weight:600}
 .diagram{border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:17px 22px;box-shadow:0 5px 16px #152a4205}
-.diagram small,.gain span,.feedRow .between,.feedStatus,.feedNote,#feedCount{font-size:12px;color:var(--sub)}
+.diagram small,.gain span,.feedStatus,.feedNote,#feedCount{font-size:12px;color:var(--sub)}
 .gain{margin:9px 0}
 .gain strong{color:var(--accent);font-size:15px}
 .track{margin-top:3px;height:8px;background:var(--tint);border-radius:3px}
@@ -45,13 +45,23 @@
 .sources svg.icon{width:15px;height:15px}
 .feedStatus{text-align:right;line-height:1.45}
 .sources select{font-size:13px;padding:5px 9px;min-width:100px;min-height:32px}
-.feedRow{display:block;padding:15px 0;border-bottom:1px solid var(--line);line-height:1.5;font-weight:550;overflow-wrap:anywhere}
-.feedRow:hover{color:var(--accent)}
-.feedRow .between{margin-bottom:5px;font-weight:400}
-.feedRow .between span{color:var(--brand);font-weight:650}
-.feedRow .icon{color:var(--faint)}
+.feedRow{display:block;padding:16px 0 13px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.feedHeading,.feedTags,.feedMeta{display:flex;align-items:center}
+.feedHeading{justify-content:space-between;gap:8px}
+.feedTags{flex-wrap:wrap;gap:5px 6px}
+.feedTags span{background:var(--tint);color:var(--brand);font-size:13px;font-weight:650;line-height:1.5;padding:3px 8px;border-radius:5px}
+.feedTitle{font-size:14px;font-weight:500;line-height:1.55;margin:8px 0;color:var(--ink);transition:color .18s}
+.feedMeta{justify-content:flex-end;gap:8px;color:var(--sub);font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums}
+.feedMeta time{padding-left:8px;border-left:1px solid var(--line);line-height:1.1}
+.feedRow .icon{flex:none;color:var(--sub);transition:transform .18s}
+.feedRow:is(:hover,:focus-visible) :is(.feedTitle,.icon){color:var(--accent)}
+.feedRow:is(:hover,:focus-visible) .icon{transform:translate(1px,-1px)}
 .feedRow:last-child{border-bottom:none}
 .feedNote{line-height:1.6;border-top:1px solid var(--line);padding:10px 0 12px}
+@media(min-width:761px) and (max-width:1200px){
+ .feedTags span{font-size:12px;padding:3px 6px}
+ .feedTags{gap:4px}
+}
 @media(max-width:980px){
  .focusZone{padding:0 20px}
  #featureBox{gap:20px;grid-template-columns:1fr 1fr}
@@ -70,7 +80,7 @@
  #featureBox .smalllink{margin-top:10px}
  #featureBox p{font-size:14px}
  .newsColumns{margin-top:16px;gap:18px}
- .feedRow{font-size:14px}
+ .feedTags span{font-size:12px;padding:3px 7px}
  .newsTools,.feedTools{margin-top:6px;padding-bottom:10px}
  .newsRow{padding:15px 0}
  .newsTools button{padding:5px 7px}

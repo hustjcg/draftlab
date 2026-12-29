@@ -28,11 +28,24 @@ function switchFocus(key){
 function makeSpotlight(){
  return `<section class="focusZone"><div class="focusTabs" role="group" aria-label="切换专题"><b>本期焦点</b>${highlights.map(([key,topic])=>`<button data-key="${key}">${topic}</button>`).join('')}</div><div id="featureBox" aria-live="polite"></div></section>`
 }
+function feedEntry(f){
+ const article=f.provider==='OpenAlex'
+ const [release,...changes]=f.title.split(' · ')
+ const tags=article?feedClient.keywords(f.title):[release,...changes.filter(s=>s==='预发布')]
+ const title=article?f.title:changes.filter(s=>s!=='预发布').join(' · ')||'投机解码更新'
+ const source=article?f.source:'GitHub'
+ const identifier=f.url.replace(/^https:\/\/(doi\.org\/|arxiv\.org\/abs\/|github\.com\/)/,'')
+ return `<a class="feedRow" target="_blank" rel="noopener noreferrer" href="${esc(f.url)}">
+  <div class="feedHeading"><div class="feedTags">${tags.map(t=>'<span>'+esc(t)+'</span>').join('')}</div>${ic('ArrowUpRight')}</div>
+  <div class="feedTitle">${esc(title)}</div>
+  <div class="feedMeta"><span title="${esc(identifier)}">${esc(source)}</span><time datetime="${esc(f.date)}">${esc(f.date)}</time></div>
+ </a>`
+}
 function sourcePanel(){
  return `<section class="sources"><div class="between"><div class="streamHead"><h2>原文速递</h2><span id="feedCount" aria-live="polite"></span></div><button id="pullFeed" class="smalllink" title="向 OpenAlex 和 GitHub 请求公开信息">${ic('RotateCcw')} 拉取最新</button></div>
  <div class="feedTools"><select aria-label="筛选原文来源" id="feedSelect"><option value="all">全部来源</option><option value="papers">研究文献</option><option value="github">框架发布</option></select><span class="feedStatus" role="status"></span></div>
  <div id="feedRows" role="region" aria-label="原文列表" tabindex="0"></div>
- <p class="feedNote">收录 OpenAlex 索引与 4 个 GitHub 项目的公开元数据。标题直达外部来源，论文和存档可能未经同行评审。仅点击拉取时联网。</p></section>`
+ <p class="feedNote">关键词由标题提取，部分文献未经同行评审。</p></section>`
 }
 function wireSources(saved){
  const panel=$('.sources'),btn=$('#pullFeed'),select=$('#feedSelect'),rows=$('#feedRows')
@@ -45,7 +58,7 @@ function wireSources(saved){
   panel.querySelector('.feedStatus').textContent=pendingFeed?'正在查询 OpenAlex 和 GitHub…':feedNotice||'快照 · '+currentFeed.checked
   btn.disabled=!!pendingFeed
   panel.querySelector('#feedCount').textContent=articles.length+' 条'
-  rows.innerHTML=articles.map(f=>`<a class="feedRow" target="_blank" rel="noopener noreferrer" href="${esc(f.url)}"><div class="between"><span>${esc(f.source)}</span><time>${esc(f.date)}</time></div><div>${esc(f.title)}&nbsp;${ic('ArrowUpRight')}</div></a>`).join('')||'<p>这个来源暂时没有匹配记录。</p>'
+  rows.innerHTML=articles.map(feedEntry).join('')||'<p>这个来源暂时没有匹配记录。</p>'
  }
  select.onchange=()=>{rows.scrollTop=0;draw()}
  btn.onclick=()=>{

@@ -104,7 +104,7 @@
 #featureBox p{color:var(--sub);font-size:15px;line-height:1.8;max-width:35em}
 #featureBox .smalllink{margin-top:19px;color:var(--accent);width:fit-content;font-weight:600}
 .diagram{border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:17px 22px;box-shadow:0 5px 16px #152a4205}
-.diagram small,.gain span,.feedRow .between,.feedStatus,.feedNote,#feedCount{font-size:12px;color:var(--sub)}
+.diagram small,.gain span,.feedStatus,.feedNote,#feedCount{font-size:12px;color:var(--sub)}
 .gain{margin:9px 0}
 .gain strong{color:var(--accent);font-size:15px}
 .track{margin-top:3px;height:8px;background:var(--tint);border-radius:3px}
@@ -135,13 +135,23 @@
 .sources svg.icon{width:15px;height:15px}
 .feedStatus{text-align:right;line-height:1.45}
 .sources select{font-size:13px;padding:5px 9px;min-width:100px;min-height:32px}
-.feedRow{display:block;padding:15px 0;border-bottom:1px solid var(--line);line-height:1.5;font-weight:550;overflow-wrap:anywhere}
-.feedRow:hover{color:var(--accent)}
-.feedRow .between{margin-bottom:5px;font-weight:400}
-.feedRow .between span{color:var(--brand);font-weight:650}
-.feedRow .icon{color:var(--faint)}
+.feedRow{display:block;padding:16px 0 13px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.feedHeading,.feedTags,.feedMeta{display:flex;align-items:center}
+.feedHeading{justify-content:space-between;gap:8px}
+.feedTags{flex-wrap:wrap;gap:5px 6px}
+.feedTags span{background:var(--tint);color:var(--brand);font-size:13px;font-weight:650;line-height:1.5;padding:3px 8px;border-radius:5px}
+.feedTitle{font-size:14px;font-weight:500;line-height:1.55;margin:8px 0;color:var(--ink);transition:color .18s}
+.feedMeta{justify-content:flex-end;gap:8px;color:var(--sub);font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums}
+.feedMeta time{padding-left:8px;border-left:1px solid var(--line);line-height:1.1}
+.feedRow .icon{flex:none;color:var(--sub);transition:transform .18s}
+.feedRow:is(:hover,:focus-visible) :is(.feedTitle,.icon){color:var(--accent)}
+.feedRow:is(:hover,:focus-visible) .icon{transform:translate(1px,-1px)}
 .feedRow:last-child{border-bottom:none}
 .feedNote{line-height:1.6;border-top:1px solid var(--line);padding:10px 0 12px}
+@media(min-width:761px) and (max-width:1200px){
+ .feedTags span{font-size:12px;padding:3px 6px}
+ .feedTags{gap:4px}
+}
 @media(max-width:980px){
  .focusZone{padding:0 20px}
  #featureBox{gap:20px;grid-template-columns:1fr 1fr}
@@ -160,7 +170,7 @@
  #featureBox .smalllink{margin-top:10px}
  #featureBox p{font-size:14px}
  .newsColumns{margin-top:16px;gap:18px}
- .feedRow{font-size:14px}
+ .feedTags span{font-size:12px;padding:3px 7px}
  .newsTools,.feedTools{margin-top:6px;padding-bottom:10px}
  .newsRow{padding:15px 0}
  .newsTools button{padding:5px 7px}
@@ -839,6 +849,53 @@ const feedClient=(()=>{
  const valid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>=start()&&d<=day(Date.now())
  const topic=/speculativ|draft[-_ ]?(?:model|decod)|\b(?:dspark|dflash2?|eagle-?3)\b/i
  const words=s=>String(s||'').replace(/\s+/g,' ').trim().slice(0,220)
+ // Derive compact reading cues from titles only, including newly fetched papers.
+ const concepts=[
+  [/\b(?:speed|throughput|latency|benchmark)\b/i,'性能评测'],
+  [/pareto optimality/i,'帕累托最优'],[/shared[- ]randomness/i,'共享随机性'],
+  [/multi[- ]draft\b/i,'多草稿'],[/zero communication/i,'零通信'],
+  [/\bonline speculative decoding\b/i,'在线解码'],[/without replacement/i,'无放回采样'],
+  [/quantiz/i,'量化'],[/error compensation/i,'误差补偿'],[/dynamic precision/i,'动态精度'],
+  [/disaggregated.*training/i,'分离式训练'],[/draft[- ]tree|tree[- ]based|draft trees/i,'草稿树'],
+  [/hardware[- ]tile/i,'硬件对齐'],[/reproducib/i,'可复现性'],[/audit/i,'一致性审计'],
+  [/pairwise/i,'成对评分'],[/block[- ]parallel/i,'块并行'],
+  [/across models/i,'跨模型复用'],[/tokenizers/i,'分词器'],[/reusable/i,'草稿复用'],
+  [/relaxed acceptance/i,'宽松接受条件'],[/text-to-speech/i,'语音合成'],[/distillation/i,'蒸馏'],
+  [/chain.of.thought/i,'思维链'],[/reasoning/i,'推理加速'],
+  [/offloading/i,'计算卸载'],[/device.edge/i,'端边协同'],[/energy.efficient/i,'能效优化'],
+  [/unsure|uncertainty/i,'模型不确定性'],[/just-in-time/i,'即时解码'],
+  [/path allocation/i,'路径分配'],[/manifold/i,'流形解码'],[/chemical structure/i,'化学结构识别'],
+  [/pipelin/i,'流水线'],[/looped/i,'循环模型'],[/off-path/i,'路径外信息'],
+  [/independence threshold/i,'独立性阈值'],[/mobile/i,'移动端'],[/diffusion/i,'扩散模型'],
+  [/mixture.of.experts/i,'混合专家'],[/expert.activation/i,'专家激活'],[/routing/i,'路由策略'],[/long.video/i,'长视频'],
+  [/context retrieval/i,'上下文检索'],[/megakernel/i,'MegaKernel'],
+  [/draft and target models/i,'模型融合'],[/long[- ]context/i,'长上下文'],[/kv[- ]?cache/i,'KV 缓存'],[/self[- ]speculative/i,'自投机'],
+  [/in parallel|parallel speculative|parallel draft/i,'并行起草'],
+  [/lossless|token-identical/i,'无损解码'],[/acceptance rate/i,'接受率'],[/training.free/i,'免训练'],
+  [/multi.token prediction/i,'多词元预测'],[/accelerat/i,'推理加速']
+ ]
+ function keywords(title){
+  const names=title.match(/\b(?:Qwen\d+(?:\.\d+)?|RTX\s?\d{4}|Apple silicon|Ascend|Gumbel|MoE|DFlash2?|EAGLE-?3|DSpark|MTP|DeepSeek[-\w.]*|Llama[-\d.]*|vLLM|SGLang|llama\.cpp)\b/gi)||[]
+  const method=title.match(/^([a-zA-Z][a-zA-Z0-9.-]{1,17}):\s/)?.[1]
+  const tags=[]
+  function add(label){
+   if(!label||tags.some(t=>t.toLowerCase()===label.toLowerCase()))return
+   if(tags.length&&tags.join('').length+label.length>23)return
+   if(tags.length<3)tags.push(label)
+  }
+  add(method)
+  const features=concepts.filter(([test])=>test.test(title)).map(([,label])=>label)
+  add(names.shift())
+  if(names.length&&features.length<=1)add(names.shift())
+  features.forEach(add)
+  names.forEach(add)
+  if(!tags.length){
+   const terms=title.match(/\b[A-Z]{2,}[A-Za-z0-9-]*\b|\b[A-Z][a-z]+[A-Z][A-Za-z0-9-]*\b/g)||[]
+   terms.filter(t=>t!=='LLM'&&t!=='LLMs').forEach(add)
+  }
+  if(!tags.length)add('投机解码')
+  return tags
+ }
  async function get(url){
   const ctl=new AbortController(), timeout=setTimeout(()=>ctl.abort(),12000)
   try{
@@ -890,7 +947,7 @@ const feedClient=(()=>{
   })
   return {items:merge(groups),failed,checked:day(Date.now())}
  }
- return {refresh,total:repos.length+1}
+ return {refresh,keywords,total:repos.length+1}
 })()
 if(typeof module!=='undefined'&&module.exports)module.exports=feedClient
 
@@ -924,11 +981,24 @@ function switchFocus(key){
 function makeSpotlight(){
  return `<section class="focusZone"><div class="focusTabs" role="group" aria-label="切换专题"><b>本期焦点</b>${highlights.map(([key,topic])=>`<button data-key="${key}">${topic}</button>`).join('')}</div><div id="featureBox" aria-live="polite"></div></section>`
 }
+function feedEntry(f){
+ const article=f.provider==='OpenAlex'
+ const [release,...changes]=f.title.split(' · ')
+ const tags=article?feedClient.keywords(f.title):[release,...changes.filter(s=>s==='预发布')]
+ const title=article?f.title:changes.filter(s=>s!=='预发布').join(' · ')||'投机解码更新'
+ const source=article?f.source:'GitHub'
+ const identifier=f.url.replace(/^https:\/\/(doi\.org\/|arxiv\.org\/abs\/|github\.com\/)/,'')
+ return `<a class="feedRow" target="_blank" rel="noopener noreferrer" href="${esc(f.url)}">
+  <div class="feedHeading"><div class="feedTags">${tags.map(t=>'<span>'+esc(t)+'</span>').join('')}</div>${ic('ArrowUpRight')}</div>
+  <div class="feedTitle">${esc(title)}</div>
+  <div class="feedMeta"><span title="${esc(identifier)}">${esc(source)}</span><time datetime="${esc(f.date)}">${esc(f.date)}</time></div>
+ </a>`
+}
 function sourcePanel(){
  return `<section class="sources"><div class="between"><div class="streamHead"><h2>原文速递</h2><span id="feedCount" aria-live="polite"></span></div><button id="pullFeed" class="smalllink" title="向 OpenAlex 和 GitHub 请求公开信息">${ic('RotateCcw')} 拉取最新</button></div>
  <div class="feedTools"><select aria-label="筛选原文来源" id="feedSelect"><option value="all">全部来源</option><option value="papers">研究文献</option><option value="github">框架发布</option></select><span class="feedStatus" role="status"></span></div>
  <div id="feedRows" role="region" aria-label="原文列表" tabindex="0"></div>
- <p class="feedNote">收录 OpenAlex 索引与 4 个 GitHub 项目的公开元数据。标题直达外部来源，论文和存档可能未经同行评审。仅点击拉取时联网。</p></section>`
+ <p class="feedNote">关键词由标题提取，部分文献未经同行评审。</p></section>`
 }
 function wireSources(saved){
  const panel=$('.sources'),btn=$('#pullFeed'),select=$('#feedSelect'),rows=$('#feedRows')
@@ -941,7 +1011,7 @@ function wireSources(saved){
   panel.querySelector('.feedStatus').textContent=pendingFeed?'正在查询 OpenAlex 和 GitHub…':feedNotice||'快照 · '+currentFeed.checked
   btn.disabled=!!pendingFeed
   panel.querySelector('#feedCount').textContent=articles.length+' 条'
-  rows.innerHTML=articles.map(f=>`<a class="feedRow" target="_blank" rel="noopener noreferrer" href="${esc(f.url)}"><div class="between"><span>${esc(f.source)}</span><time>${esc(f.date)}</time></div><div>${esc(f.title)}&nbsp;${ic('ArrowUpRight')}</div></a>`).join('')||'<p>这个来源暂时没有匹配记录。</p>'
+  rows.innerHTML=articles.map(feedEntry).join('')||'<p>这个来源暂时没有匹配记录。</p>'
  }
  select.onchange=()=>{rows.scrollTop=0;draw()}
  btn.onclick=()=>{
