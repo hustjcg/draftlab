@@ -1,4 +1,4 @@
-.paperShelf{display:grid;grid-template-columns:1.05fr repeat(5,1fr);align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:12px;margin:4px 0 24px}
+.paperShelf{display:grid;grid-template-columns:1.05fr repeat(6,1fr);align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:12px;margin:4px 0 24px}
 .paperShelf a,.paperShelf>div{padding:12px clamp(10px,1.1vw,22px);font-size:16px;font-weight:650;border-radius:10px}
 .paperShelf small{display:block;font-weight:400;color:var(--sub);margin-top:4px;font-size:13px}
 .paperShelf strong{display:flex;gap:6px;align-items:center}
@@ -32,7 +32,7 @@
 .bilingual .docnav{max-height:calc(100dvh - var(--h) - 48px);overflow-y:auto;scrollbar-width:thin}
 .bilingual #anchors a{line-height:1.45;white-space:normal;overflow-wrap:anywhere}
 #readingBody:lang(en) .paperRows p{line-height:1.78}
-@media(max-width:1180px){.paperShelf{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:1180px){.paperShelf{grid-template-columns:repeat(3,1fr)}.paperShelf>div{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding-bottom:4px}.paperShelf>div small{margin:0}}
 @media(max-width:960px){
  .bilingual #anchors a{flex:none;white-space:nowrap;overflow-wrap:normal}
  .bilingual #anchors{scrollbar-width:thin}

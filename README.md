@@ -12,7 +12,7 @@ DraftLab 用交互演示、工程步骤和 Qwen3-8B × DSpark 实验案例，解
 
 ![DraftLab 首页，比较投机解码与常规解码](assets/preview.png)
 
-[前沿追踪](https://hustjcg.github.io/draftlab/#frontier) 支持中英文对照阅读。选择论文后，点击「中文」或「English」切换正文与章节目录。四篇论文按各自许可提供，DMTP 提供独立双语导读和原文入口。作者、版本及改编说明见[论文来源](content/papers/README.md)。
+[前沿追踪](https://hustjcg.github.io/draftlab/#frontier) 支持中英文对照阅读。选择论文后，点击「中文」或「English」切换正文与章节目录。五篇论文按各自许可提供，DMTP 提供独立双语导读和原文入口。作者、版本及改编说明见[论文来源](content/papers/README.md)。
 
 ## 三分钟体验
 

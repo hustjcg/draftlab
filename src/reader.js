@@ -2,7 +2,7 @@
 let paperLanguage='zh'
 try{if(localStorage.getItem('draftlab-reader')==='en')paperLanguage='en'}catch{}
 function paperShelf(items){
- const label={dfly2:'共享稀疏缓存',dmtp:'首词元 · 导读',freelong:'长上下文',dlite:'无历史起草',dspine:'相邻因果注入'}
+ const label={mmflash:'视觉语言模型',dfly2:'共享稀疏缓存',dmtp:'首词元 · 导读',freelong:'长上下文',dlite:'无历史起草',dspine:'相邻因果注入'}
  return '<nav class="paperShelf" aria-label="双语阅读"><div>双语阅读<small>中文 / English</small></div>'+Object.keys(label).map(id=>{
   const f=items.find(x=>x.id===id)
   return `<a href="#frontier/${id}"><strong>${f.short} ${ic('ArrowRight')}</strong><small>${label[id]}</small></a>`
@@ -87,7 +87,7 @@ function openReader(f,section){
    (en?'An independent DraftLab guide. The four-position example is illustrative.':'DraftLab 独立导读。四位置算例为教学示例。')
   const original=`<a href="${f.refs[1][1]}" target="_blank" rel="noopener noreferrer">${esc(p.title)} ↗</a>`
   const header=!en&&f.translation?'':`<div class="paperCredit">${!en||!p.license?original+'<br>':''}${esc(p.authors)}<div>${byline}</div></div>`
-  const links=f.refs.map(([name,url],i)=>`<a class="newsRef" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(en?['arXiv','Paper (PDF)','Code','Model weights'][i]||name:name)}${ic('ArrowUpRight')}</a>`).join('')
+  const links=f.refs.map(([name,url],i)=>`<a class="newsRef" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(en?['arXiv','Paper (PDF)','Code',f.id==='mmflash'?'Project page':'Model weights'][i]||name:name)}${ic('ArrowUpRight')}</a>`).join('')
   const body=$('#readingBody')
   body.lang=lang
   body.innerHTML=`<h1>${esc(title)}</h1>${header}<div class="dlText ${!en&&f.translation?'':'paperRows'}">${paperContents(f,en)}</div><h2>${en?'Sources':'原始资料'}</h2>${links}`

@@ -406,6 +406,34 @@
           "https://arxiv.org/pdf/2609.36173v2"
         ]
       ]
+    },
+    {
+      "id": "mmflash",
+      "short": "MMFlash",
+      "kind": "双语阅读",
+      "date": "2026-11-13",
+      "source": "arXiv · 2611.18482v1",
+      "title": "MMFlash：加速视觉语言模型的投机解码",
+      "summary": "读图表时，草稿模型为什么更容易在数字上出错？MMFlash 用有图和无图时的预测差异调整训练权重，并用稀疏注意力加速长视频解码。",
+      "related": "train",
+      "refs": [
+        [
+          "arXiv 原文与版本信息",
+          "https://arxiv.org/abs/2611.18482v1"
+        ],
+        [
+          "英文论文（PDF）",
+          "https://arxiv.org/pdf/2611.18482v1"
+        ],
+        [
+          "官方实现",
+          "https://github.com/fscdc/MMFlash"
+        ],
+        [
+          "项目主页",
+          "https://fscdc.github.io/MMFlash/"
+        ]
+      ]
     }
   ]
 }
