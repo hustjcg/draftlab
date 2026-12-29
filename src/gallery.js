@@ -22,8 +22,8 @@ function extract(f,compact=false){
  const {link,credit}=paperFigure(art)
  return quote+'<figure class="original">'+figureButton(art)+'<figcaption>'+link+'　'+credit+'</figcaption></figure><p>'+esc(art.guide)+'</p>'
 }
-function expandFigure(a){
- const {link,image,credit}=paperFigure(a)
+function expandFigure(a,art=paperFigure(a)){
+ const {link,image,credit}=art
  const d=document.createElement('dialog')
  d.className='viewer'
  d.setAttribute('aria-label',a.name+' 论文原图')
@@ -36,6 +36,15 @@ function expandFigure(a){
  d.showModal()
 }
 document.addEventListener('click',e=>{
+ const zoom=e.target.closest('.dlZoom')
+ if(zoom){
+  const caption=zoom.nextElementSibling
+  expandFigure({name:'DLite',caption:caption.firstElementChild.textContent,guide:caption.lastChild.textContent},{
+    link:'DLite',image:zoom.querySelector('img').outerHTML,
+    credit:'Jiaming Xu 等 · 2026 · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>'
+  })
+  return
+ }
  const button=e.target.closest('[data-figure]')
  if(button)expandFigure(gallery.find(a=>a.id===button.dataset.figure))
 })

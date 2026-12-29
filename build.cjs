@@ -38,8 +38,13 @@ if(!validDate(frontier.reviewed)||!frontier.items.length)throw Error('Check fron
 for(const item of frontier.items){
   if(!/^[a-z0-9-]+$/.test(item.id)||ids.has(item.id)||!pages.has(item.related))throw Error('Check frontier id or related page '+item.id)
   ids.add(item.id)
-  if(!validDate(item.date)||item.date>frontier.reviewed||!['版本更新','论文解读'].includes(item.kind))throw Error('Check frontier metadata '+item.id)
-  if(['source','quote','title','short','summary','question','body','idea','limit','tip'].some(key=>!item[key]?.trim()))throw Error('Incomplete entry '+item.id)
+  if(!validDate(item.date)||item.date>frontier.reviewed||!['版本更新','论文解读','论文全译'].includes(item.kind))throw Error('Check frontier metadata '+item.id)
+  const keys=['source','title','short','summary']
+  if(item.kind==='论文全译'){
+    if(item.id!=='dlite')throw Error('Unknown translation')
+    item.translation=require('./content/dlite/render.cjs')
+  }else keys.push('quote','question','body','idea','limit','tip')
+  if(keys.some(key=>!item[key]?.trim()))throw Error('Incomplete entry '+item.id)
   if(!item.refs.length||item.refs.some(([label,url])=>!label||new URL(url).protocol!=='https:'))throw Error('Missing source '+item.id)
 }
 const destinations=new Set([...used,'frontier',...[...ids].map(id=>'frontier/'+id),'about/0','about/1','about/2','about/3'])
@@ -72,7 +77,7 @@ const output=`<!doctype html>
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="DraftLab 投机解码中文技术指南。从逐步演示、DSpark 架构到训练部署与性能评测。">
 <title>DraftLab · 投机解码中文技术指南</title>
-<style>${read('src/ui.css')}\n${read('src/public.css')}\n${read('src/frontier.css')}\n${read('src/gallery.css')}\n${read('src/home.css')}\n${read('src/footer.css')}\n${read('src/header.css')}</style>
+<style>${read('src/ui.css')}\n${read('src/public.css')}\n${read('src/frontier.css')}\n${read('src/gallery.css')}\n${read('src/home.css')}\n${read('src/footer.css')}\n${read('src/header.css')}\n${read('src/translation.css')}</style>
 </head>
 <body>
 <header id="header"></header>

@@ -12,6 +12,8 @@ DraftLab 用交互演示、工程步骤和 Qwen3-8B × DSpark 实验案例，解
 
 ![DraftLab 首页，比较投机解码与常规解码](assets/preview.png)
 
+[DLite 中文全译](https://hustjcg.github.io/draftlab/#frontier/dlite) 收录正文、附录、图表、公式和参考文献。译文与图表按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可提供，原作署名及版本见[译文说明](content/dlite/zh.md)。
+
 ## 三分钟体验
 
 下载 [单文件网页](docs/index.html) 后用浏览器打开。在 GitHub 文件页可点击 **Download raw file**。无需安装环境或连接模型服务。

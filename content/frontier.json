@@ -1,6 +1,38 @@
 {
-  "reviewed": "2026-12-28",
+  "reviewed": "2026-12-29",
   "items": [
+    {
+      "id": "dlite",
+      "kind": "论文全译",
+      "date": "2026-10-16",
+      "source": "arXiv · 2610.23787v1",
+      "title": "DLite：面向智能体的无历史投机解码",
+      "short": "DLite 中文全译",
+      "summary": "目标模型已经读过全部上下文，草稿模型还需要保存一份历史缓存吗？DLite 用多层隐藏状态和局部预测完成起草。",
+      "related": "hidden",
+      "refs": [
+        [
+          "arXiv 原文与版本信息",
+          "https://arxiv.org/abs/2610.23787v1"
+        ],
+        [
+          "英文论文（PDF）",
+          "https://arxiv.org/pdf/2610.23787v1"
+        ],
+        [
+          "官方实现",
+          "https://github.com/SJTU-DAI-Sys/DLite"
+        ],
+        [
+          "模型权重",
+          "https://huggingface.co/collections/SJTU-DAI-Sys/dlite"
+        ],
+        [
+          "署名 4.0 国际许可协议",
+          "https://creativecommons.org/licenses/by/4.0/"
+        ]
+      ]
+    },
     {
       "id": "plateautree",
       "date": "2026-12-24",

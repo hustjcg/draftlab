@@ -1,11 +1,15 @@
 // Curated summaries and live metadata remain separate. Opening a page makes no network request.
-let currentFeed=feedSnapshot, pendingFeed=null, feedNotice='', focusName='plateautree'
+let currentFeed=feedSnapshot, pendingFeed=null, feedNotice='', focusName='dlite'
 const highlights=[
+ ['dlite','论文全译','DLite','长对话里，草稿模型也要记住全部历史吗？','DLite 复用目标模型的多层隐藏状态。读完推理流程、两阶段训练和消融实验，了解省去草稿侧历史缓存的条件。'],
  ['plateautree','昇腾推理','PlateauTree','草稿树越大，推理就越快吗？','在昇腾 950DT 上，研究者按硬件计算粒度安排分支。两个模型的吞吐收益差了近 10 个百分点。'],
  ['torchspec','草稿训练','TorchSpec','提取和训练，如何同时进行？','让主模型按批次提供特征，训练侧按需读取。只缓存正在交接的批次，减少隐藏状态对磁盘的占用。'],
  ['draftport','模型迁移','DraftPort','换了主模型，还要从头训练吗？','先用少量数据对齐新旧主模型的特征，再复用旧草稿。论文验证了跨模型与跨分词器的迁移。']
 ]
 function insightGraphic(id){
+ if(id==='dlite')return `<div class="diagram dlCompare"><div class="between"><b>端到端解码加速比</b><small>Qwen3-8B</small></div>
+  ${[['常规解码','1.00'],['DSpark','1.60'],['DLite','2.74']].map(([name,value])=>`<div class="gain"><div class="between"><span>${name}</span><strong>${value}×</strong></div><div class="track"><i style="width:${Number(value)/3*100}%"></i></div></div>`).join('')}
+  <small>表 3 · SWE-bench · NVIDIA H800</small></div>`
  if(id==='plateautree')return `<div class="diagram"><div class="between"><b>端到端吞吐最高提升</b><small>Ascend 950DT</small></div>
   ${[['Muse Glimmer 1.5 30B',15.7],['Qwen3.8-27B',6]].map(([model,gain])=>`<div class="gain"><div class="between"><span>${model}</span><strong>+${gain.toFixed(1)}%</strong></div><div class="track"><i style="width:${gain/20*100}%"></i></div></div>`).join('')}
   <small>相对各自的线性投机基线 · 论文报告峰值</small></div>`
@@ -19,7 +23,7 @@ function switchFocus(key){
  const item=frontier.items.find(f=>f.id===id)
  $$('.focusTabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.key===id))
  $('#featureBox').innerHTML=`<div><div class="focusLabel">${name} <span>·　${item.date}</span></div>
- <h2>${title}</h2><p>${summary}</p>${extract(item,true)}<a class="smalllink" href="#frontier/${id}">查看解读与原文 ${ic('ArrowRight')}</a></div>${insightGraphic(id)}`
+ <h2>${title}</h2><p>${summary}</p>${item.translation?'<div class="dlMeta">6 章正文 · 5 张图 · 5 张表 · 训练附录</div>':extract(item,true)}<a class="smalllink" href="#frontier/${id}">${item.translation?'阅读全文':'查看解读与原文'} ${ic('ArrowRight')}</a></div>${insightGraphic(id)}`
 }
 function makeSpotlight(){
  return `<section class="focusZone"><div class="focusTabs" role="group" aria-label="切换专题"><b>本期焦点</b>${highlights.map(([key,topic])=>`<button data-key="${key}">${topic}</button>`).join('')}</div><div id="featureBox" aria-live="polite"></div></section>`

@@ -39,6 +39,7 @@
     [
       ["前沿追踪", [
         ["frontier","全部动态"],
+        ["frontier/dlite","DLite 中文全译"],
         ["frontier/plateautree","昇腾草稿树"],
         ["frontier/torchspec","在线提取与训练"],
         ["frontier/draftport","草稿模型迁移"]
