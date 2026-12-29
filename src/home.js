@@ -1,4 +1,4 @@
-const homeLabels=['知识概要','前沿追踪','知识体系']
+const homeLabels=['知识概要','前沿追踪','知识体系','站点导航']
 function jumpTo(i){
  return `<button class="scrollCue" data-stop="${i}">${homeLabels[i]||'站点导航'}${ic('ChevronDown')}</button>`
 }
@@ -58,13 +58,38 @@ function home(){
   </div>
   ${jumpTo(3)}
  </section>
- <nav class="sceneNav" aria-label="首页分区">${homeLabels.map((text,i)=>`<button data-stop="${i}" aria-label="${text}"><span>${text}</span></button>`).join('')}</nav>`
+ <nav class="pageDial" aria-label="首页翻页">
+   <button class="goPrev" aria-label="上一屏">${ic('ChevronDown')}</button>
+   <div class="pageStops">${homeLabels.map((label,i)=>`<button data-stop="${i}" aria-label="第 ${i+1} 屏，${label}">0${i+1}<span>${label}</span></button>`).join('')}</div>
+   <output aria-live="polite"></output>
+   <button class="goNext" aria-label="下一屏">${ic('ChevronDown')}</button>
+ </nav>`
 }
 function wireHome(anchor){
- const footer=$('#siteFooter'),scenes=[...$$('.scene'),footer],dots=$$('.sceneNav button')
+ const footer=$('#siteFooter'),scenes=[...$$('.scene'),footer],dots=$$('.pageStops button')
+ const dial=$('.pageDial'),prev=$('.goPrev'),nextPage=$('.goNext')
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ // Reveal independent elements as they enter, including on screens shorter than a section.
+ const layers=$$('.summaryText > *, .decodeArt, .walkthrough, .sceneHead, .research .deck, .mapGroup, .scrollCue, #siteFooter .footColumn, #siteFooter .footBase')
+ const reveal=new IntersectionObserver(entries=>{
+   for(const {target,isIntersecting} of entries){
+     target.classList.toggle('revealed',isIntersecting)
+   }
+ },{rootMargin:'0px 0px -1px 0px',threshold:0})
+ layers.forEach(el=>{el.classList.add('revealLayer');reveal.observe(el)})
  function go(i){
+  if(!scenes[i])return
   scenes[i].scrollIntoView({block:'start',behavior:reduced.matches?'instant':'smooth'})
+ }
+ prev.onclick=()=>go(active-1)
+ nextPage.onclick=()=>go(active+1)
+ function onPageKey(e){
+   if(e.defaultPrevented||e.ctrlKey||e.shiftKey||e.metaKey||e.altKey||document.body.classList.contains('menu')||$('dialog[open]')||e.target.closest('input,textarea,select,[contenteditable],#rail'))return
+   const dir=({PageDown:1,PageUp:-1})[e.key]
+   if(dir&&scenes[active+dir]){
+     e.preventDefault()
+     if(!e.repeat)go(active+dir)
+   }
  }
  $$('[data-stop]').forEach(b=>b.onclick=()=>go(Number(b.dataset.stop)))
  const art=$('.decodeArt'),graphic=art.querySelector('svg')
@@ -82,9 +107,9 @@ function wireHome(anchor){
  function wheel(e){
    if(e.target.closest('#rail,#header')||active<0||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||document.body.classList.contains('menu')||$('dialog[open]'))return
    const overDeck=active===1&&e.target.closest('.deck')
-   const horizontal=Math.abs(e.deltaX)>Math.abs(e.deltaY)
+   const horizontal=Math.abs(e.deltaX)>Math.abs(e.deltaY)||e.shiftKey
    if(!overDeck&&(horizontal||e.shiftKey))return
-   const delta=horizontal?e.deltaX:e.deltaY
+   const delta=horizontal?(e.deltaX||e.deltaY):e.deltaY
    if(!delta)return
    const now=performance.now(),gap=now-lastWheel
    lastWheel=now
@@ -92,7 +117,8 @@ function wireHome(anchor){
    const dir=Math.sign(delta),rect=scenes[active].getBoundingClientRect()
    const inside=dir>0?rect.bottom>innerHeight+2:rect.top<$('#header').offsetHeight-2
    // At either end, native scrolling can reveal the rest of a tall card.
-   const turn=overDeck&&(horizontal||papers.canStep(dir))
+   // Vertical movement changes sections. Swiping sideways browses the papers.
+   const turn=overDeck&&horizontal
    if(!turn&&(inside||!scenes[active+dir]))return
    e.preventDefault()
    const mode=turn?(horizontal?'horizontal':'vertical'):'scene'
@@ -129,7 +155,12 @@ function wireHome(anchor){
    const next=atFooter?scenes.length-1:scenes.findIndex(s=>s.getBoundingClientRect().bottom>mid)
    if(next<0||next===active)return
    active=next
-   $('.sceneNav').hidden=atFooter
+   dial.style.setProperty('--index',active)
+   prev.disabled=active===0
+   nextPage.disabled=atFooter
+   prev.title=homeLabels[active-1]||'已到第一屏'
+   nextPage.title=homeLabels[active+1]||'已到最后一屏'
+   dial.querySelector('output').innerHTML='<strong>0'+(active+1)+'</strong> / 04'
    scenes.forEach((s,i)=>s.classList.toggle('inView',active===i))
    dots.forEach((b,i)=>{if((b.getAttribute('aria-current')==='true')!==(i===active))b.setAttribute('aria-current',String(i===active))})
  }
@@ -144,10 +175,14 @@ function wireHome(anchor){
  window.addEventListener('scroll',mark,{passive:true})
  window.addEventListener('resize',mark)
  document.addEventListener('click',onHome)
+ document.addEventListener('keydown',onPageKey)
  const initial=anchor==='footer'?footer:scenes[0]
  initial.scrollIntoView({block:'start',behavior:'instant'})
  mark()
  cleanup=()=>{
+   document.removeEventListener('keydown',onPageKey)
+   reveal.disconnect()
+   layers.forEach(el=>el.classList.remove('revealLayer','revealed'))
    footer.classList.remove('inView')
    document.removeEventListener('touchstart',startSwipe)
    document.removeEventListener('touchend',endSwipe)

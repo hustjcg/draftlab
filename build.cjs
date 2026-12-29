@@ -86,7 +86,7 @@ const output=`<!doctype html>
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="DraftLab 投机解码中文技术指南。从逐步演示、DSpark 架构到训练部署与性能评测。">
 <title>DraftLab · 投机解码中文技术指南</title>
-<style>${read('src/ui.css')}\n${read('src/public.css')}\n${read('src/frontier.css')}\n${read('src/gallery.css')}\n${read('src/home.css')}\n${read('src/footer.css')}\n${read('src/header.css')}\n${read('src/translation.css')}\n${read('src/reader.css')}</style>
+<style>${read('src/ui.css')}\n${read('src/public.css')}\n${read('src/frontier.css')}\n${read('src/gallery.css')}\n${read('src/home.css')}\n${read('src/footer.css')}\n${read('src/header.css')}\n${read('src/translation.css')}\n${read('src/reader.css')}${read('src/turn.css')}</style>
 </head>
 <body>
 <header id="header"></header>

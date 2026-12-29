@@ -1,0 +1,117 @@
+/* Home only. The right edge stays free for the persistent chapter selector. */
+.front .scene .frame{opacity:1;translate:none;transition:none}
+.front #siteFooter{min-height:calc(100svh - var(--h));display:flex;align-items:center}
+.pageDial{
+ --step:40px;--mark:24px;--index:0;--edge:9px;
+ position:fixed;z-index:8;right:clamp(6px,1.25vw,30px);top:calc(50% + var(--h)/2);
+ transform:translateY(-50%);display:flex;flex-direction:column;align-items:flex-end;
+}
+.pageDial button{display:flex;align-items:center;justify-content:flex-end;position:relative;width:64px;height:var(--step);color:var(--sub);touch-action:manipulation;border-radius:6px;transition:color .22s,opacity .25s,transform .25s var(--easeOut)}
+.pageDial button:not(:disabled):active{transform:scale(.94)}
+.pageDial>button{padding-right:calc(var(--edge) - 2px);height:34px;opacity:0}
+.pageDial:is(:hover,:has(:focus-visible))>button{opacity:.88}
+.pageDial:is(:hover,:has(:focus-visible))>button:disabled{opacity:.22;cursor:default}
+.pageDial>button:is(:hover,:focus-visible):not(:disabled){color:var(--accent)}
+.pageDial .icon{width:17px;height:17px;stroke-width:1.7}
+.goPrev .icon{transform:rotate(180deg)}
+.pageStops{position:relative}
+.pageStops:before{
+ content:"";position:absolute;pointer-events:none;z-index:1;right:var(--edge);
+ top:calc(var(--step)/2 - 1px);width:var(--mark);height:2px;border-radius:2px;
+ background:var(--accent);transform:translateY(calc(var(--index)*var(--step)));
+ transition:transform .48s cubic-bezier(.22,.78,.18,1);
+}
+.pageStops button{
+ font:600 13px/1 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.035em;
+ padding-right:calc(var(--edge) + var(--mark) + 8px);color:transparent;
+}
+.pageStops button:after,.pageStops button:not(:last-child):before{
+ content:"";position:absolute;right:var(--edge);height:2px;border-radius:2px;
+ top:calc(50% - 1px);background:var(--faint);width:12px;opacity:.63;
+ transform-origin:right;transition:transform .26s var(--easeOut),background .28s,opacity .28s;
+}
+.pageStops button:not(:last-child):before{top:100%;height:1px;width:5px;opacity:.37}
+.pageStops button[aria-current=true]{color:var(--accent);transition-delay:.12s}
+.pageStops button[aria-current=true]:after{opacity:0}
+.pageStops span{
+ position:absolute;right:calc(100% + 5px);padding:6px 10px;white-space:nowrap;pointer-events:none;
+ background:var(--paper);color:var(--ink);border-radius:6px;box-shadow:0 2px 16px #182c4412,0 0 0 1px var(--line);
+ font:500 12px/1.45 'Microsoft Yahei',sans-serif;opacity:0;transform:translateX(5px);
+ transition:transform .25s var(--easeOut),opacity .2s;
+}
+.pageStops button:is(:hover,:focus-visible) span{transform:none;opacity:1}
+.pageStops button:not([aria-current=true]):is(:hover,:focus-visible){color:var(--sub)}
+.pageStops button:not([aria-current=true]):is(:hover,:focus-visible):after{opacity:1;transform:scaleX(1.5);background:var(--sub)}
+.pageDial output{display:none}
+@media(hover:none){.pageDial>button{opacity:.85}.pageDial>button:disabled{opacity:.24}}
+@media(min-width:761px){
+ .front{--gutter:clamp(52px,4vw,78px);--dial-space:clamp(80px,6.55vw,122px)}
+ .front .scene,.front #siteFooter{padding-right:calc(var(--dial-space) - var(--gutter))}
+ .front{--layout:min(1180px,100% - 2 * var(--gutter))}
+}
+@media(min-width:761px) and (max-width:1120px){
+ .front{--gutter:30px;--dial-space:65px}
+ .pageDial{--step:36px;--mark:19px;right:1px}
+ .pageDial button{width:58px}
+ .front .wordLine span{padding-inline:5px}
+ .front .wordLine{gap:3px}
+}
+@media(max-width:760px),(max-height:460px){
+ .pageDial{inset:auto 12px calc(8px + env(safe-area-inset-bottom)) auto;transform:none;flex-direction:row;gap:2px;padding:2px;align-items:center;background:color-mix(in srgb,var(--paper) 90%,transparent);border-radius:9px;backdrop-filter:blur(12px)}
+ .pageDial>button{opacity:1;width:36px;height:36px;justify-content:center;padding:0}
+ .pageDial>button:disabled{opacity:.25;cursor:default}
+ .pageStops{display:none}
+ .pageDial output{display:block;font:500 12px/1 'Segoe UI',sans-serif;color:var(--sub);font-variant-numeric:tabular-nums}
+ .pageDial output strong{color:var(--accent)}
+ .front .scene{padding-bottom:62px}
+ .front .scrollCue{bottom:13px;left:5vw}
+ .front #siteFooter{padding-bottom:55px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .front .revealLayer{opacity:0;translate:0 38px;transition:opacity .24s ease,translate .24s ease}
+ .front .revealLayer:is(.revealed,:focus-within){
+   opacity:1;translate:none;
+   transition:opacity .54s ease-out var(--lag,0s),translate .82s cubic-bezier(.18,.8,.18,1) var(--lag,0s),color .2s,border-color .2s;
+ }
+ .front .revealLayer:focus-within{transition-delay:0s}
+ .summaryText h1{--lag:.07s}
+ .summaryText p{--lag:.14s}
+ .overviewActions{--lag:.21s}
+ .decodeArt{--lag:.18s}
+ .walkthrough{--lag:.29s}
+ .research .deck{--lag:.14s}
+ .scrollCue{--lag:.36s}
+ .front .scrollCue.revealLayer:not(.revealed){translate:0 5px}
+ .mapGroup:nth-child(1),.footColumn:nth-child(2){--lag:.08s}
+ .mapGroup:nth-child(2),.footColumn:nth-child(3){--lag:.15s}
+ .mapGroup:nth-child(3),.footColumn:nth-child(4){--lag:.22s}
+ .mapGroup:nth-child(4),.footColumn:nth-child(5){--lag:.29s}
+ .footBase{--lag:.34s}
+ .front .scene,.front #siteFooter{overflow:clip}
+}
+
+@media(min-width:821px) and (max-height:760px){
+ .front .footColumns{padding-block:4.5vh}
+ .front .footBase{padding-block:18px}
+ .front .footerGroup{gap:11px}
+ .front .footerGroup+.footerGroup{margin-top:27px}
+}
+@media(min-width:761px) and (max-height:700px){
+ .front .walkthrough{margin-top:16px;padding-block:14px}
+ .front .wordLine{margin-block:9px}
+ .front .decodeArt{width:min(95%,79vh);justify-self:center}
+ .front .decodeTop{margin-bottom:6px}
+ .front .overviewActions{margin-top:20px}
+ .front .mapGroup{padding-block:14px}
+ .front .mapGroup p{margin:5px 0 10px}
+ .front .sceneHead{margin-bottom:10px}
+ .front .deck .plate img{aspect-ratio:2.25}
+}
+@media(max-width:760px) and (max-height:780px){
+ .front .overview .overline{display:none}
+ .front .overview .example{padding-block:6px}
+ .front .overview .summaryText h1{margin-top:4px}
+ .front .overview .overviewActions{margin-top:10px}
+ .front .research .deck .artwork{max-width:39svh}
+ .front .research .overline{display:none}
+}
