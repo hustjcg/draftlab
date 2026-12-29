@@ -1,6 +1,6 @@
 # 论文插图
 
-## DLite 中文全译
+## DLite
 
 `dlite/` 收录 [Jiaming Xu 等人的 DLite 论文 v1](https://arxiv.org/html/2610.23787v1) 中的五幅原图，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可使用。图 1 至图 5 依次为 `agent.png`、`background2.svg`、`overview2.svg`、`training.png`、`ablation.png`。保留原始图形和图内标注，另附中文图注与说明。完整作者名单见[译文](../../content/dlite/zh.md)。
 

@@ -1,0 +1,4957 @@
+{
+  "version": "2610.23787v1",
+  "title": "DLite: History-Free Speculative Decoding for Agentic AI",
+  "authors": "Jiaming Xu, Hanzhen Wang, Tianlang Zhao, Jiewen Xiao, Chengze Yuan, Jiayi Pan, Yongkang Zhou, Jiancai Ye, Yu Wang, Guohao Dai",
+  "license": "by",
+  "rows": [
+    {
+      "i": 0,
+      "type": "H1",
+      "en": "DLite: History-Free Speculative Decoding for Agentic AI"
+    },
+    {
+      "i": 1,
+      "type": "H6",
+      "en": "Abstract"
+    },
+    {
+      "i": 2,
+      "type": "P",
+      "en": "Speculative decoding has become a mainstream technique for accelerating large language model (LLM) inference by using a lightweight draft model to generate candidate tokens that are subsequently verified by the target model. However, agentic workloads introduce long and continuously evolving contexts and frequent multi-turn interactions. Under such workloads, we observe that existing draft models suffer from up to an 80% degradation in acceptance length, while maintaining their historical KV cache introduces substantial system overhead. In this paper, we identify the growing historical context as a common source of both problems and introduce DLite, a history-free speculative decoding framework for agentic AI. DLite directly reuses contextual hidden states from the target model and performs local speculative prediction without explicitly maintaining the historical context, transforming an increasingly complex modeling problem into local simple prediction problem. A lightweight sequential head further restores intra-block causal dependencies with low overhead. To effectively train this heterogeneous history-free architecture, we introduce a tailored two-stage training strategy. Experiments on general-purpose, long-context and agentic workloads show that DLite achieves «0» acceptance length and outperforms the state-of-the-art speculative decoding method, DSpark, up to «1»."
+    },
+    {
+      "i": 3,
+      "type": "H2",
+      "en": "1 Introduction"
+    },
+    {
+      "i": 4,
+      "type": "P",
+      "en": "Large language models (LLMs) have become the foundation of modern AI agents in applications such as coding, web search, and medicine. As agent execution increasingly relies on frequent LLM invocations, inference efficiency has become a critical factor in both system throughput and user experience. Consequently, extensive research Zhou et al. (2024); Li et al. (2024) has explored various techniques to achieve extreme optimization on LLM inference, encompassing algorithm optimization Chen et al. (2026); Cheng et al. (2026), system enhancements Dao et al. (2022); Hong et al. (2024), and hardware advancements Moon et al. (2024); Prabhakar et al. (2024)."
+    },
+    {
+      "i": 5,
+      "type": "P",
+      "en": "Speculative decoding has emerged as a mainstream inference acceleration technique, which has been widely adopted by prominent LLMs (e.g., DeepSeek-V4 Xu et al. (2026)) and deployed in real-world serving systems(e.g., SGLang Zheng et al. (2024) and vLLM Kwon et al. (2023)). A lightweight draft model first generates multiple candidate tokens, which are then verified by the target model in a single forward pass. By accepting multiple tokens at once, speculative decoding can substantially improve inference efficiency without compromising accuracy."
+    },
+    {
+      "i": 6,
+      "type": "P",
+      "en": "However, agentic workloads differ significantly from conventional conversational inference. As illustrated in Figure 1(a), agent execution typically involves long inputs, short outputs, frequent multi-turn interactions, and continuously growing contexts. Under such workloads, we observe two major limitations of existing speculative decoding methods. (1) From the perspective of algorithmic performance, Figure 1(b) shows that the methods that achieve high acceptance lengths on conventional benchmarks can drop to only «2» accepted tokens on agentic workloads, corresponding to a degradation of more than «3». Lightweight draft models increasingly struggle to independently model the long historical context required to match the predictive distribution of the target model. (2) From the perspective of system efficiency, maintaining the draft model’s historical states introduces non-negligible system overhead. Existing speculative drafters must continuously update their KV cache with newly accepted tokens and maintain historical states for subsequent generation and prefix reuse. Under frequent multi-turn agent execution, these operations can account for «4» of end-to-end inference latency."
+    },
+    {
+      "i": 7,
+      "type": "P",
+      "en": "These two limitations share a common source: the draft model is required to independently encode and maintain an increasingly long history, though the target model has processed the same context. More importantly, this growing history continuously increases the explicit context length and positional range faced by the lightweight drafter, making the prediction problem increasingly difficult. We therefore adopt a different design principle: rather than reconstructing the full history inside the draft model, the drafter directly reuses contextual representations produced by the target model and performs only local speculative prediction around the current decoding position."
+    },
+    {
+      "i": 8,
+      "type": "P",
+      "en": "Based on this insight, we propose DLite, a history-free speculative decoding framework for agentic AI. DLite employs a history-free parallel backbone that directly consumes target hidden states and performs local prediction around the current decoding position without maintaining historical draft KV cache. A lightweight sequential head restores the missing intra-block causal dependency directly in the hidden space, avoiding expensive intermediate vocabulary projections. Finally, we introduce a two-stage training strategy that first bridges the structural mismatch using an isomorphic history-aware teacher and then directly aligns DLite with the target model."
+    },
+    {
+      "i": 9,
+      "type": "P",
+      "en": "We train DLite for Qwen3-4B, Qwen3-8B models and evaluate it on both general-purpose, long-context and agentic workloads. DLite achieves «5» acceptance length and improves over DSpark by up to «6», completely eliminating the draft model’s historical KV-cache maintenance overhead."
+    },
+    {
+      "type": "img",
+      "file": "agent.png"
+    },
+    {
+      "i": 10,
+      "type": "FIGCAPTION",
+      "en": "Figure 1: (a) Agentic workloads characteristics. (b) Speculative decoding performance loss."
+    },
+    {
+      "i": 11,
+      "type": "H2",
+      "en": "2 Background"
+    },
+    {
+      "i": 12,
+      "type": "H3",
+      "en": "2.1 Speculative Decoding"
+    },
+    {
+      "i": 13,
+      "type": "P",
+      "en": "Speculative decoding accelerates LLM inference through a draft-and-verify pipeline shown in Figure 2(a). Given the current context, a lightweight draft model «7» generates «8» candidate tokens, which are subsequently verified in parallel by the target model «9». If «10» tokens are produced per verification round, the practical speedup NVIDIA (2026) can be approximately expressed as"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«11» (1)"
+      ]
+    },
+    {
+      "i": 14,
+      "type": "P",
+      "en": "Therefore, speculative decoding performance mainly depends on two factors: acceptance length «12» and draft-model latency «13»."
+    },
+    {
+      "i": 15,
+      "type": "P",
+      "en": "Existing draft models mainly follow three architectural paradigms, summarized in Figure 2(b)(c)(d). Autoregressive drafters, represented by EAGLE Li et al. (2026), explicitly preserve causal dependencies among speculative tokens but require sequential draft steps. Parallel drafters, such as DFlash Chen et al. (2026), predict all speculative positions in one forward pass, substantially reducing drafting latency but removing intra-block causal dependency. Semi-autoregressive drafters, including DSpark Cheng et al. (2026) and Domino Huang et al. (2026), combine a parallel backbone with a lightweight sequential module to balance drafting latency and prediction quality. Despite their different structures, these designs share one property: the draft model still explicitly depends on the historical context, whose length grows with decoding. In contrast, Figure 2(e) shows that DLite removes this growing historical dependency by directly reusing contextual features produced by the target model and performs local prediction."
+    },
+    {
+      "type": "img",
+      "file": "background2.svg"
+    },
+    {
+      "i": 16,
+      "type": "FIGCAPTION",
+      "en": "Figure 2: Speculative decoding pipeline and comparison of existing draft architectures with DLite."
+    },
+    {
+      "i": 17,
+      "type": "H3",
+      "en": "2.2 Model Distillation"
+    },
+    {
+      "i": 18,
+      "type": "P",
+      "en": "Training a speculative draft model can be viewed as knowledge distillation from the target model. Different architectures adopt different supervision objectives. EAGLE performs distribution-level distillation using soft-target cross-entropy (CE), which is equivalent to minimizing forward Kullback-Leibler divergence up to a constant. DFlash primarily adopts token-level CE, while DSpark combines CE with total variation (TV) distance to improve distribution overlap between the draft and target models. Domino applies token-level supervision to both parallel and causally corrected predictions through a training curriculum. These differences are particularly relevant to DLite because its history-free prediction structure differs substantially from the autoregressive target model, making direct distribution-level distillation non-trivial."
+    },
+    {
+      "i": 19,
+      "type": "H2",
+      "en": "3 Motivation"
+    },
+    {
+      "i": 20,
+      "type": "H3",
+      "en": "3.1 Two Important Observations"
+    },
+    {
+      "i": 21,
+      "type": "P",
+      "en": "Agentic workloads expose two limitations of existing speculative decoding methods: degraded acceptance length and increasing historical-state maintenance overhead."
+    },
+    {
+      "i": 22,
+      "type": "P",
+      "en": "Degraded Acceptance Length. As illustrated in Figure 1(b), existing speculative decoding methods achieve high acceptance lengths on general workloads such as GSM8K and MBPP, but degrade substantially on agentic workloads such as SWE-Bench and AgentLongBench. As the context grows, lightweight draft models increasingly struggle to capture the information required to match the target model’s predictions, causing acceptance lengths to drop to only «14» tokens in some workloads."
+    },
+    {
+      "i": 23,
+      "type": "P",
+      "en": "KV Cache Maintenance. Existing speculative drafters must maintain historical KV states for subsequent generation. After each target-model verification, accepted tokens are committed to the draft model to update its KV cache, while prefix caching further requires historical draft states to be preserved across agent turns. Under frequent multi-turn workloads with continuously growing contexts, these operations become increasingly expensive. Using SGLang to evaluate the multi-token prediction module in DeepSeek-V4, we observe that the KV cache updating and maintenance can account for «15» of end-to-end inference latency."
+    },
+    {
+      "i": 24,
+      "type": "H3",
+      "en": "3.2 Analysis and Findings"
+    },
+    {
+      "i": 25,
+      "type": "P",
+      "en": "Although the above problems appear at different levels, they share a common cause: the draft model is required to independently process and maintain the growing historical context shown in Figure 2. From the model perspective, a lightweight drafter has only a fraction of the target model’s capacity, making it increasingly difficult to reproduce the target model’s long-context representation as history grows. From the system perspective, preserving the same history requires maintaining and repeatedly updating an increasingly large draft KV cache."
+    },
+    {
+      "i": 26,
+      "type": "P",
+      "en": "The key inefficiency is therefore that the draft model repeatedly reconstructs historical information that has already been processed by the target model. We instead argue that the drafter should directly reuse the target model’s contextual representations and dedicate its limited capacity to modeling the information required for local speculative prediction."
+    },
+    {
+      "i": 27,
+      "type": "H2",
+      "en": "4 DLite Framework"
+    },
+    {
+      "i": 28,
+      "type": "P",
+      "en": "Motivated by the observations in Section 3, we design DLite to decouple historical-context modeling from speculative generation. As illustrated in Figure 2(e), instead of requiring a lightweight draft model to repeatedly process and maintain an ever-growing history, DLite delegates global-context modeling to the target model and performs drafting only over compact target hidden states. This design transforms speculative drafting from an increasingly complex growing-history modeling problem into a local prediction problem whose structure and positional range remain independent of the accumulated sequence length. DLite realizes this principle through a history-free semi-autoregressive architecture and a two-stage training strategy."
+    },
+    {
+      "i": 29,
+      "type": "H3",
+      "en": "4.1 History-free semi-autoregressive Architecture"
+    },
+    {
+      "i": 30,
+      "type": "P",
+      "en": "Figure 3 illustrates the inference dataflow of DLite. The target model first processes the input context and maintains its original KV cache. For each speculative round, DLite takes contextual hidden states from the target model, the current anchor token, and «16» draft placeholders as input. A history-free parallel backbone produces hidden representations for all speculative positions simultaneously, after which a lightweight sequential head restores the causal dependency among tokens within the speculative block. The resulting candidate tokens are finally verified by the target model following the standard speculative decoding procedure. It is worth noting that DLite maintains no historical draft KV cache throughout this process. Each speculative round is independently reconstructed from the latest target representations and the current anchor token, allowing the drafter to perform prediction locally without explicitly processing the accumulated history."
+    },
+    {
+      "type": "img",
+      "file": "overview2.svg"
+    },
+    {
+      "i": 31,
+      "type": "FIGCAPTION",
+      "en": "Figure 3: The inference dataflow of DLite."
+    },
+    {
+      "i": 32,
+      "type": "H4",
+      "en": "4.1.1 History-free Parallel Backbone"
+    },
+    {
+      "i": 33,
+      "type": "P",
+      "en": "The key idea of the history-free parallel backbone is to transform speculative drafting from growing-history modeling into local prediction. To this end, the backbone combines compact target hidden states with explicit local token information and performs local prediction."
+    },
+    {
+      "i": 34,
+      "type": "P",
+      "en": "Target hidden states. DLite directly reuses hidden states produced by the target model as compact contextual features. Since target hidden states and ordinary token embeddings correspond to different input sources, we introduce a learnable depth embedding to distinguish them. When hidden states from multiple target layers are used, the same embedding also identifies their source layers. For a target hidden state «17» extracted from layer «18», we construct"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«19» (2)"
+      ]
+    },
+    {
+      "i": 35,
+      "type": "P",
+      "en": "where «20» is a learnable source-specific embedding."
+    },
+    {
+      "i": 36,
+      "type": "P",
+      "en": "Local prediction. Conventional drafters operate over an ever-growing history, such that both the explicit context and global positions increase as decoding proceeds. DLite instead delegates long-context modeling to the target model and performs draft prediction only around the current decoding position. The backbone takes the current anchor token and «21» speculative positions, while using local rather than globally accumulated positions. Historical information is retained through the target hidden states, allowing the drafter to focus on local prediction without explicitly reconstructing the history. DLite therefore transforms growing-history modeling into a local prediction problem."
+    },
+    {
+      "i": 37,
+      "type": "H4",
+      "en": "4.1.2 Lightweight Sequential Head"
+    },
+    {
+      "i": 38,
+      "type": "P",
+      "en": "While the parallel backbone efficiently produces representations for multiple speculative positions, parallel computation removes the autoregressive dependency among tokens within the speculative block. DLite therefore introduces a lightweight sequential head that restores only the missing intra-block dependency, rather than performing another full contextual modeling process."
+    },
+    {
+      "i": 39,
+      "type": "P",
+      "en": "Let «22» denote the starting position of a speculative block and «23» the intra-block offset. The target model predicts «24» autoregressively according to"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«25» (3)"
+      ]
+    },
+    {
+      "i": 40,
+      "type": "P",
+      "en": "The parallel backbone, however, produces «26» before the tokens at earlier speculative positions are sampled. Since the preceding context «27» has already been processed by the target model and conveyed through its contextual representations into «28», the information missing from parallel drafting is precisely the intra-block prefix «29». This decomposition suggests that the sequential module does not need to reconstruct the complete historical context. It only needs to encode tokens generated earlier within the current speculative block."
+    },
+    {
+      "i": 41,
+      "type": "P",
+      "en": "To recover this missing dependency efficiently, we employ a low-rank RNN-style sequential head. It recursively compresses previously generated draft tokens into a recurrent state"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«30» (4)"
+      ]
+    },
+    {
+      "i": 42,
+      "type": "P",
+      "en": "where «31» denotes the token embedding. The prediction at speculative position «32» is modeled as"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«33» (5)"
+      ]
+    },
+    {
+      "i": 43,
+      "type": "P",
+      "en": "Here, «34» supplies the contextual information already encoded by the target model, while «35» summarizes the missing intra-block prefix. Together, they recover the information required for autoregressive prediction without reconstructing the full history inside the draft model. This preserves most contextual computation in the parallel backbone while restricting sequential execution to a lightweight low-rank module."
+    },
+    {
+      "i": 44,
+      "type": "P",
+      "en": "Furthermore, unlike existing semi-autoregressive methods that first project every backbone representation into full-vocabulary logits and subsequently refine these predictions with an additional sequential module, DLite performs sequential modeling directly in the hidden space. The vocabulary projection is applied only after the intra-block dependency has been incorporated."
+    },
+    {
+      "i": 45,
+      "type": "P",
+      "en": "For hidden dimension «36» and vocabulary size «37», this avoids repeatedly applying an intermediate «38» projection to every speculative representation before sequential refinement. Such computation becomes particularly expensive under high-concurrency serving, where a large number of speculative hidden states are processed simultaneously."
+    },
+    {
+      "type": "img",
+      "file": "training.png"
+    },
+    {
+      "i": 46,
+      "type": "FIGCAPTION",
+      "en": "Figure 4: (a) The design architecture of the lightweight sequential head. (b) The training loss and acceptance rate curves of direct target-model distillation using KL and CE loss function."
+    },
+    {
+      "i": 47,
+      "type": "H3",
+      "en": "4.2 Two-stage Training Strategy"
+    },
+    {
+      "i": 48,
+      "type": "P",
+      "en": "The objective of a speculative draft model is to approximate the predictive distribution of the target model, since a larger distribution overlap generally leads to a higher speculative acceptance probability. Distribution-level objectives such as KL divergence are therefore natural choices for distillation. However, Figure 4(b) shows that directly applying KL distillation from the target model to the parallel backbone in DLite performs poorly. The two models make predictions under substantially different conditions: the target model performs autoregressive prediction over the complete historical context, whereas the backbone performs parallel prediction using compressed target hidden states, making direct distribution alignment difficult. To bridge this structural gap, we introduce a two-stage training strategy. The warm-up stage first trains DLite against an isomorphic history-aware teacher, providing a structurally matched intermediate distillation target. The stable stage subsequently removes this teacher and directly aligns DLite with the original target model. Let «39» denote the speculative block length and «40» the vocabulary size. At speculative position «41», we denote the predictive distributions of the target model, history-aware teacher, and DLite as «42» respectively, and denote the ground-truth token as «43»."
+    },
+    {
+      "i": 49,
+      "type": "P",
+      "en": "Warm-up Stage. In the warm-up stage, we first train an isomorphic history-aware teacher by standard token-level cross-entropy («44»). The teacher shares the same backbone and prediction structure as DLite, but retains access to historical KV cache. Once the history-aware teacher is sufficiently trained, we use it as an intermediate distillation target for DLite using forward KL divergence:"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«45» (6)"
+      ]
+    },
+    {
+      "i": 50,
+      "type": "P",
+      "en": "where «46» emphasizes the contribution of earlier positions. Because the teacher and DLite share the same architecture and prediction interface, their output distributions are naturally aligned despite the difference in historical information available to them."
+    },
+    {
+      "i": 51,
+      "type": "P",
+      "en": "The history-aware teacher therefore serves as an optimization bridge between the autoregressive target model and the history-free drafter. Instead of forcing DLite to directly match a target distribution, the warm-up stage first exposes it to a structurally matched predictive distribution, providing a more stable starting point for subsequent target-model alignment."
+    },
+    {
+      "i": 52,
+      "type": "P",
+      "en": "Stable Stage. Although the intermediate teacher facilitates optimization, the ultimate objective of DLite is to match the predictive distribution of the target model. We therefore discard the history-aware teacher in the stable stage and directly optimize DLite against the target model using"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«47» (7)"
+      ]
+    },
+    {
+      "i": 53,
+      "type": "P",
+      "en": "where «48» denotes token-level cross-entropy and «49» measures target–draft distribution discrepancy."
+    },
+    {
+      "i": 54,
+      "type": "H2",
+      "en": "5 Experiments"
+    },
+    {
+      "i": 55,
+      "type": "FIGCAPTION",
+      "en": "Table 1: Acceptance length τ evaluation on general-purpose workloads."
+    },
+    {
+      "type": "table",
+      "id": "S5.T1.2",
+      "cells": [
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Math",
+            2,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "Code",
+            3,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "Chat",
+            2,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Model",
+            1,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "Method",
+            1,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "GSM8K",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "MATH-500",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "HumanEval",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "MBPP",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "LCB",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "MT-Bench",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "Alpaca",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Qwen3-4B",
+            1,
+            6,
+            1,
+            0,
+            0
+          ],
+          [
+            "EAGLE3",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "2.63",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.39",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.47",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.34",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.17",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.07",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.28",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DFlow",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "5.13",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.92",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.33",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.12",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "-",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.80",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.90",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "5.97",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.82",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.25",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.97",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.82",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.39",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.56",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DFlash2",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "6.14",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.80",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.38",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.14",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.79",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.14",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.50",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "6.27",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6.25",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.62",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.48",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.20",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.81",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.54",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "6.38",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "6.30",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5.68",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5.64",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5.31",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.94",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.64",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Qwen3-8B",
+            1,
+            5,
+            1,
+            0,
+            0
+          ],
+          [
+            "EAGLE3",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "2.60",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.28",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.51",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.17",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.08",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.07",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.56",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DFlow",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "5.10",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.94",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.28",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.08",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "-",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.58",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.93",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "6.04",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.91",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.27",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.88",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.89",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.39",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.56",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "6.36",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6.34",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.86",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.36",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.43",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.88",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.64",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "6.48",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "6.35",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5.96",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5.65",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5.66",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.96",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.78",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 56,
+      "type": "H3",
+      "en": "5.1 Experimental Setup"
+    },
+    {
+      "i": 57,
+      "type": "P",
+      "en": "Models and Baselines. We evaluate DLite on Qwen3-4B and Qwen3-8B. We compare against vanilla autoregressive decoding (baseline) and representative speculative decoding methods, including EAGLE-3 Li et al. (2026), DFlash Chen et al. (2026), DFlash2 inco.ai (2026), DSpark Cheng et al. (2026), and DFlow Zhang et al. (2026). All serving experiments are conducted on NVIDIA H800 GPUs. The results of DFlash2 and DFlow are from RedHatAI RedHatAI (2026) or paper."
+    },
+    {
+      "i": 58,
+      "type": "P",
+      "en": "Benchmarks. We evaluate the performance in three different domains, general-purpose tasks, long-context tasks and agentic tasks. General-purpose tasks include three categories, Math: GSM8K Cobbe et al. (2021) and MATH-500 Lightman et al. (2023), Code: HumanEval Chen et al. (2021), MBPP Austin et al. (2021), and LiveCodeBench Jain et al. (2025), Chat: MT-Bench Zheng et al. (2023) and Alpaca Taori et al. (2023). Long-context tasks include Multi-Document QA, Long In-context Learning, Code Repository Understanding, and Long dialogue History in LongBench_v2 Bai et al. (2024). Agentic tasks include AgentMemoryBench Liu et al. (2024), AgentLongBench Fang et al. (2026), BFCL-v3 Yan et al. (2024) and SWE-Bench Jimenez et al. (2024)."
+    },
+    {
+      "i": 59,
+      "type": "P",
+      "en": "Datasets. We use Open-PerfectBlend Xu et al. (2024) which consists of 1.3 million samples containing chat, math, code and instruction-following data. We also collect 600K samples from NVIDIA Nemotron Post-Training Dataset V2 Nathawani et al. (2025) to augment the dataset. We only use the prompts from the dataset and generate the response using the target models."
+    },
+    {
+      "i": 60,
+      "type": "P",
+      "en": "Implementation Details. For all speculative decoding methods, we use a speculative block size of «50» and follow the original implementation whenever available. DLite uses 12/14 layer target hidden states with sequence-wise concatenation, and a sequential-head rank of «51» for Qwen3-4B/8B. We report average acceptance length «52» and end-to-end decoding speedup over vanilla autoregressive decoding."
+    },
+    {
+      "i": 61,
+      "type": "H3",
+      "en": "5.2 Performance Evaluation"
+    },
+    {
+      "i": 62,
+      "type": "P",
+      "en": "General-purpose workloads. Table 1 reports acceptance lengths on conventional reasoning, coding, and conversational benchmarks. DLite consistently matches or outperforms existing speculative drafters on both Qwen3-4B and Qwen3-8B. These results show that removing the historical draft KV cache does not sacrifice drafting quality on standard workloads, despite DLite operating only on target representations and a local anchor token."
+    },
+    {
+      "i": 63,
+      "type": "P",
+      "en": "Long-context workloads. As shown in Table 2, the advantage of DLite becomes more pronounced on LongBench v2, where it consistently improves both acceptance length and end-to-end speedup over DFlash and DSpark. This trend supports our central design motivation: as the context grows, conventional drafters increasingly rely on their own long-history modeling, whereas DLite delegates global-context modeling to the target model and performs only local prediction at the draft side."
+    },
+    {
+      "i": 64,
+      "type": "P",
+      "en": "Agentic workloads. Table 3 shows the largest relative gains under agentic workloads. In particular, on SWE-Bench, DLite substantially improves acceptance length over DFlash and DSpark while achieving around «53» end-to-end speedup. These results indicate that history-free drafting is especially beneficial under the long, evolving contexts characteristic of agent execution"
+    },
+    {
+      "i": 65,
+      "type": "FIGCAPTION",
+      "en": "Table 2: Speedup and acceptance length (τ) evaluation on long-context workloads."
+    },
+    {
+      "type": "table",
+      "id": "S5.T2.2",
+      "cells": [
+        [
+          [
+            "Model",
+            1,
+            3,
+            1,
+            1,
+            0
+          ],
+          [
+            "Method",
+            1,
+            3,
+            1,
+            1,
+            0
+          ],
+          [
+            "LongBench_v2",
+            8,
+            1,
+            1,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Multi-Doc QA",
+            2,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "Long In-ctx Lrn.",
+            2,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "Code Repo Ud.",
+            2,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "Long-dialog Hist.",
+            2,
+            1,
+            1,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Speedup",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "τ",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Speedup",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "τ",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Speedup",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "τ",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Speedup",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "τ",
+            1,
+            1,
+            1,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Qwen3-4B",
+            1,
+            4,
+            1,
+            0,
+            0
+          ],
+          [
+            "Eagle3",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.70×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.10",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.76×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.28",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.68×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.12",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.23×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.88",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.60×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.90",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.71×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.00",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.45×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.83",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.62×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.04",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.81×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.20",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.01×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.41",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.02×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.44",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.16×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.93",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "2.18×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.74",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.58×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.11",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.66×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.14",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.88×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.62",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Qwen3-8B",
+            1,
+            4,
+            1,
+            0,
+            0
+          ],
+          [
+            "Eagle3",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.64×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.05",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.87×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.33",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.42×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.80",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.01×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.56",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.81×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.10",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.86×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.28",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.65×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.16",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.58×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.07",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.98×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.52",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.28×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.67",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.02×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.59",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.02×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.01",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "2.32×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.86",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.74×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.22",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.53×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.04",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.96×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.77",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 66,
+      "type": "FIGCAPTION",
+      "en": "Table 3: Speedup and acceptance length (τ) evaluation on agentic workloads."
+    },
+    {
+      "type": "table",
+      "id": "S5.T3.2",
+      "cells": [
+        [
+          [
+            "Metric",
+            1,
+            2,
+            1,
+            1,
+            0
+          ],
+          [
+            "Method",
+            1,
+            2,
+            1,
+            1,
+            0
+          ],
+          [
+            "AgentMemBench",
+            2,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "AgentLongBench",
+            2,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "BFCL-v3",
+            2,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "SWE-bench",
+            2,
+            1,
+            1,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Speedup",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "τ",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Speedup",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "τ",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Speedup",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "τ",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Speedup",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "τ",
+            1,
+            1,
+            1,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Qwen3-4B",
+            1,
+            4,
+            1,
+            0,
+            0
+          ],
+          [
+            "Eagle3",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.66×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.09",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.70×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.12",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.58×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.00",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.48×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.88",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.22×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.65",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "0.95×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.14",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.44×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.80",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.47×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.72",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.72×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.10",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.45×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.84",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.11×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.54",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.64×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.89",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "2.39×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.80",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.07×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.51",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.37×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.78",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.68×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.15",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Qwen3-8B",
+            1,
+            4,
+            1,
+            0,
+            0
+          ],
+          [
+            "Eagle3",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.77×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.19",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.60×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.00",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.49×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.88",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.33×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.71",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.80×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.20",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.28×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.65",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.78×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.07",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.53×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.83",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1.83×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.26",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.68×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.09",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.82×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.23",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.60×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.94",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "2.20×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.69",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.31×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.79",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.30×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.76",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.74×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.19",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 67,
+      "type": "P",
+      "en": "High-concurrency throughput evaluation. Table 4 evaluates end-to-end throughput under concurrency from 1 to 64. DLite consistently achieves higher throughput than DSpark across both model sizes and all evaluated workloads. Notably, the throughput gain remains visible even when their average acceptance lengths are close, showing that the improvement does not solely come from better draft quality. This result is consistent with the lower drafting overhead of our lightweight sequential head, which avoids the intermediate full-vocabulary projection."
+    },
+    {
+      "i": 68,
+      "type": "FIGCAPTION",
+      "en": "Table 4: High-concurrency throughput evaluation on Qwen3 models."
+    },
+    {
+      "type": "table",
+      "id": "S5.T4.2.1",
+      "cells": [
+        [
+          [
+            "Task",
+            1,
+            2,
+            0,
+            1,
+            0
+          ],
+          [
+            "Method",
+            1,
+            2,
+            0,
+            1,
+            0
+          ],
+          [
+            "Concurrency (TPS / Speedup)",
+            5,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "Avg. τ",
+            1,
+            2,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "1",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "16",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "32",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "64",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Qwen3-4B",
+            8,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Alpaca",
+            1,
+            3,
+            0,
+            0,
+            0
+          ],
+          [
+            "Baseline",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "246 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1798 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3377 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5849 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "10808 /1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "–",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "609 / 2.47×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4131 / 2.30×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7018 / 2.08×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "11118 / 1.90×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "13548 / 1.25×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.49",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "635 / 2.58×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4222 / 2.35×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "7293 / 2.16×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "11792 / 2.02×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "14300 / 1.32×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.63",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "MT-Bench",
+            1,
+            3,
+            0,
+            0,
+            0
+          ],
+          [
+            "Baseline",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "245 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1792 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3377 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5883 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "10113 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "–",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "620 / 2.53×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4589 / 2.56×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8177 / 2.42×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "12565 / 2.14×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "15830 / 1.57×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.79",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "633 / 2.58×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4699 / 2.62×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "8162 / 2.42×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "12994 / 2.21×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "16820 / 1.66×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.88",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "LCB",
+            1,
+            3,
+            0,
+            0,
+            0
+          ],
+          [
+            "Baseline",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "242 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1665 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2918 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4498 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6586 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "–",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "905 / 3.74×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5457 / 3.28×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8248 / 2.83×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "10243 / 2.28×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "11309 / 1.72×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.28",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "960 / 3.97×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5592 / 3.36×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "8418 / 2.88×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "10873 / 2.42×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "12075 / 1.83×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5.98",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Qwen3-8B",
+            8,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Alpaca",
+            1,
+            3,
+            0,
+            0,
+            0
+          ],
+          [
+            "Baseline",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "142 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "993 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1705 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2920 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4330 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "–",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "364 / 2.56×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2260 / 2.28×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3758 / 2.20×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5238 / 1.79×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6827 / 1.58×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.69",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "379 / 2.67×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2409 / 2.43×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3965 / 2.33×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5325 / 1.82×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "7042 / 1.63×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.86",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "MT-Bench",
+            1,
+            3,
+            0,
+            0,
+            0
+          ],
+          [
+            "Baseline",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "143 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "977 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1749 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2950 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4450 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "–",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "398 / 2.78×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2454 / 2.51×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3956 / 2.26×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5455 / 1.85×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7236 / 1.63×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.89",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "407 / 2.85×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2531 / 2.59×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4131 / 2.36×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5558 / 1.88×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "7305 / 1.64×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.10",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "LCB",
+            1,
+            3,
+            0,
+            0,
+            0
+          ],
+          [
+            "Baseline",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "142 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "902 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1401 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2196 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2708 / 1.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "–",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DSpark",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "511 / 3.60×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2562 / 2.84×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3803 / 2.71×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4815 / 2.19×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5621 / 2.08×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.47",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "DLite",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "561 / 3.95×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2761 / 3.06×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4016 / 2.87×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5059 / 2.30×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5758 / 2.13×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "6.04",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 69,
+      "type": "H3",
+      "en": "5.3 Ablation Study and Design Space Exploration"
+    },
+    {
+      "type": "img",
+      "file": "ablation.png"
+    },
+    {
+      "i": 70,
+      "type": "FIGCAPTION",
+      "en": "Figure 5: Ablation on training strategy and KV cache."
+    },
+    {
+      "i": 71,
+      "type": "P",
+      "en": "Training strategy. Figure 5(a) compares our two-stage training strategy with direct single-stage training. The two-stage strategy consistently achieves higher acceptance length throughout the stable stage and improves the final performance. This result supports our motivation in Section 4.2: the history-aware isomorphic teacher provides an effective optimization bridge before direct alignment."
+    },
+    {
+      "i": 72,
+      "type": "P",
+      "en": "Historical KV cache. To examine whether historical draft states are necessary for accurate speculation, we additionally train two variants with sliding-window KV caches of 128 and 512 tokens using the same training data and setup as DLite. As shown in Figure 5(b), after sufficient training, the three models achieve comparable acceptance lengths across the evaluated benchmarks. This suggests that historical KV states can facilitate prediction at earlier stages of training, but their advantage diminishes as the drafter learns to exploit contextual information transferred through the target hidden states. With sufficient training, DLite can therefore achieve comparable quality without explicitly maintaining KV cache."
+    },
+    {
+      "i": 73,
+      "type": "P",
+      "en": "Design space exploration. We further explore several architectural design choices of DLite, including the number of hidden states extracted from the target model, how multiple target hidden states are composed (feature-wise versus sequence-wise concatenation), and the rank of the lightweight sequential head. These dimensions jointly determine the trade-off between contextual representation capacity, drafting quality, and execution overhead. We use this design-space exploration in Appendix A.2 to determine the final configurations reported in Section 5.1."
+    },
+    {
+      "i": 74,
+      "type": "H2",
+      "en": "6 Conclusion"
+    },
+    {
+      "i": 75,
+      "type": "P",
+      "en": "In this work, we present DLite, a history-free speculative decoding framework for agentic AI. DLite removes the need for maintaining historical draft KV cache by directly reusing contextual hidden states from the target model and reformulating draft generation as local speculative prediction. On top of the history-free parallel backbone, a lightweight sequential head restores intra-block causal dependencies with low overhead, while a tailored two-stage training strategy addresses the optimization difficulty caused by the heterogeneous prediction structures of the draft and target models. Extensive experiments on general-purpose, long-context, and agentic workloads show that DLite achieves «54» acceptance length and improves over the state-of-the-art semi-autoregressive drafter DSpark by up to «55», while eliminating historical draft KV-cache maintenance. These results demonstrate that removing redundant historical modeling from the drafter can simultaneously improve speculative decoding quality and system efficiency for emerging agentic workloads."
+    },
+    {
+      "i": 76,
+      "type": "H4",
+      "en": "Acknowledgments"
+    },
+    {
+      "i": 77,
+      "type": "P",
+      "en": "This work was sponsored by the National Natural Science Foundation of China (No. 62622406, 62674144, 62561160156) and Shanghai Rising-Star Program (No. 24QB2706200)."
+    },
+    {
+      "type": "refs"
+    },
+    {
+      "i": 78,
+      "type": "H2",
+      "en": "Appendix A Appendix"
+    },
+    {
+      "i": 79,
+      "type": "H3",
+      "en": "A.1 Training Details"
+    },
+    {
+      "i": 80,
+      "type": "P",
+      "en": "We train DLite on the datasets described in Section 5.1. For all training data, we only use the original prompts and regenerate responses using the corresponding target model, ensuring that the supervision is consistent with the target distribution."
+    },
+    {
+      "i": 81,
+      "type": "P",
+      "en": "Model configuration. For Qwen3-4B and Qwen3-8B, the DLite backbone contains 5 Transformer layers with hidden dimension «56». We extract 12/14 hidden states from the target model using sequence-wise composition. Specifically, we always retain the hidden states from the first and last layers, while uniformly sampling the remaining hidden states from the intermediate layers. The rank of lightweight sequential head is «57» for Qwen3-4B/8B, respectively. The speculative block length is set to «58»."
+    },
+    {
+      "i": 82,
+      "type": "P",
+      "en": "Training data. Our training corpus contains approximately 1.9M samples in total, including 1.3M samples from Open-PerfectBlend and 600K samples from NVIDIA Nemotron Post-Training Dataset V2. We use only the prompts from these datasets and generate responses with the target model. The maximum sequence length is 4096, and each training sample contains 512 speculative blocks / anchors on average."
+    },
+    {
+      "i": 83,
+      "type": "P",
+      "en": "Optimization. We train DLite using AdamW with a learning rate of «59» and gradient clipping threshold 1.0. The global batch size is 32, with gradient accumulation of 1 step. We use cosine learning-rate decay with 0.04 warm-up ratio. Training is performed on 32 NVIDIA H800 GPUs."
+    },
+    {
+      "i": 84,
+      "type": "P",
+      "en": "Two-stage training. The positional weight decay «60» is set to 4. Training consists of a warm-up stage followed by a stable stage. In the warm-up stage, we first train the isomorphic history-aware teacher with the same data mentioned above using token-level cross-entropy for 8 epochs. We then train DLite against this teacher using forward KL divergence for 2 epochs. In the stable stage, the history-aware teacher is removed and DLite is directly optimized against the target model using"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«61»"
+      ]
+    },
+    {
+      "i": 85,
+      "type": "P",
+      "en": "where «62» and «63». The stable stage lasts for 6 epochs."
+    },
+    {
+      "i": 86,
+      "type": "H3",
+      "en": "A.2 Design Space exploration"
+    },
+    {
+      "i": 87,
+      "type": "P",
+      "en": "We conduct a design space exploration on Qwen3-8B to study three key architectural choices of DLite: (1) the number of target hidden states used as contextual features, (2) the composition strategy for multiple target hidden states, and (3) the rank of the lightweight sequential head. To reduce the cost of design exploration, all variants in this section are trained on the same 80K-sample subset, while keeping the remaining training configurations unchanged. We evaluate the average acceptance length on Alpaca, GSM8K, MBPP, and Multi-Document QA, covering conversational, mathematical, coding, and long-context workloads."
+    },
+    {
+      "i": 88,
+      "type": "FIGCAPTION",
+      "en": "Table 5: Design space exploration of DLite on Qwen3-8B. All variants are trained on the same 80K-sample subset, and we report average acceptance length (τ). For the target hidden-state exploration, the first and last target layers are always included in addition to the sampled intermediate layers. Unless otherwise specified, we use 14 target hidden states, sequence-wise hidden-state composition, and a sequential-head rank of 512. Bold indicates the configuration adopted in the final model."
+    },
+    {
+      "type": "table",
+      "id": "A1.T5.4.1",
+      "cells": [
+        [
+          [
+            "Dimension",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "Configuration",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "Alpaca",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "GSM8K",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "MBPP",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "Multi-Doc QA",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "Avg. τ",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Target Hidden States",
+            1,
+            5,
+            0,
+            1,
+            0
+          ],
+          [
+            "7",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.34",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.36",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.63",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.22",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.14",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "9",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.42",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.40",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.75",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.24",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.20",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "14",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.63",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.53",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.76",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.28",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.30",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "20",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.62",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.55",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.74",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.26",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.29",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "36",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.58",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.51",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.71",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.26",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.27",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Hidden Composition",
+            1,
+            2,
+            0,
+            1,
+            0
+          ],
+          [
+            "Feature-wise",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.20",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.28",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.50",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.16",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.04",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Sequence-wise",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.63",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.53",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.76",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.28",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.30",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "Sequential-Head Rank",
+            1,
+            5,
+            0,
+            1,
+            0
+          ],
+          [
+            "256 (1/16​D)",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.48",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.40",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.61",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.16",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.16",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "512 (1/8​D)",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.63",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.53",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.76",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2.28",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.30",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "1024 (1/4​D)",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.64",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.55",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.80",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.28",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.32",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "2048 (1/2​D)",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.64",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.53",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.82",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.28",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.32",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "4096 (D)",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.64",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.56",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.82",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.30",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.33",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 89,
+      "type": "P",
+      "en": "Number of target hidden states. Table 5 shows that increasing the number of target hidden states initially leads to clear improvements in acceptance length. The gains, however, quickly saturate: increasing the number from 7 to 14 improves performance consistently across all four workloads, while using 20 or 36 hidden states provides little or no additional benefit. This suggests that a moderate number of intermediate target representations is sufficient to capture complementary contextual information, while further increasing the number of features introduces redundant representations and additional computation."
+    },
+    {
+      "i": 90,
+      "type": "P",
+      "en": "Hidden-state composition. We further compare two ways of combining hidden states extracted from different target layers. Sequence-wise concatenation treats representations from different layers as separate input elements, while feature-wise concatenation concatenates them along the hidden dimension. Sequence-wise concatenation consistently outperforms feature-wise concatenation across all evaluated workloads, increasing the average acceptance length from 3.04 to 3.30. We therefore adopt sequence-wise composition in DLite. This result also supports the use of depth embeddings in Section 4.1, which explicitly identify the source layers of hidden states when they are presented as separate inputs."
+    },
+    {
+      "i": 91,
+      "type": "P",
+      "en": "Sequential-head rank. Finally, we vary the rank of the lightweight sequential head from 1/16 of the hidden dimension (256) to the full hidden dimension (4096). Increasing the rank from 256 to 512 yields a noticeable improvement in drafting quality while increasing the end-to-end latency by only 0.3%, whereas larger ranks provide only marginal gains while introducing substantial computational overhead. This suggests that the information required by the draft model can be sufficiently resolved in a low-rank space. For example, the average acceptance length increases from 3.16 at rank 256 to 3.30 at rank 512, but only reaches 3.33 with the full 4096-dimensional head. Considering the additional sequential computation introduced by a larger rank and the diminishing performance gains, we choose a relatively small rank to balance drafting quality and execution efficiency."
+    },
+    {
+      "i": 92,
+      "type": "H5",
+      "en": "Implementation details."
+    },
+    {
+      "i": 93,
+      "type": "P",
+      "en": "We evaluate DLite on four agent-oriented benchmarks using Qwen3-4B and Qwen3-8B targets. For SWE-Bench, we use 50 prompts from 64K settings (40K–64K input tokens). For AgentLongBench, we use 50 prompts from the 64K setting (55.5K–74.1K input tokens). For MemoryAgentBench, we select 100 FactConsolidation, 50 EventQA, and 30 free-form DetectiveQA questions (66K–118K input tokens), constructing one independent long-context prompt per question. For BFCL, we use 41 sessions from the multi_turn_long_context category, run its multi-turn tool-execution harness through a local OpenAI-compatible inference adapter, and aggregate model calls whose input exceeds 32K tokens. BFCL tool-execution time is excluded."
+    }
+  ],
+  "math": [
+    "<math display=\"inline\"><semantics><mrow><mn>2</mn><mo>∼</mo><mn>6</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>70</mn><mo>%</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>1</mn><mo>∼</mo><mn>2</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>80</mn><mo>%</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mrow><mn>10</mn><mo>%</mo></mrow><mo>∼</mo><mrow><mn>20</mn><mo>%</mo></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>2</mn><mo>∼</mo><mn>6</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>70</mn><mo>%</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>M</mi><mi>D</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>N</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>M</mi><mi>T</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>τ</mi></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><mi>Speedup</mi><mo>=</mo><mfrac><mrow><mrow><msub><mi>Time</mi><msub><mi>M</mi><mi>T</mi></msub></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mn>1</mn><mo rspace=\"0.055em\" stretchy=\"false\">)</mo></mrow></mrow><mo rspace=\"0.222em\">×</mo><mi>τ</mi></mrow><mrow><mrow><msub><mi>Time</mi><msub><mi>M</mi><mi>T</mi></msub></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>N</mi><mo stretchy=\"false\">)</mo></mrow></mrow><mo>+</mo><mrow><msub><mi>Time</mi><msub><mi>M</mi><mi>D</mi></msub></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>N</mi><mo stretchy=\"false\">)</mo></mrow></mrow></mrow></mfrac></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>τ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>Time</mi><msub><mi>M</mi><mi>D</mi></msub></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>N</mi><mo stretchy=\"false\">)</mo></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>1</mn><mo>∼</mo><mn>2</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mrow><mn>10</mn><mo>%</mo></mrow><mo>∼</mo><mrow><mn>20</mn><mo>%</mo></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>K</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msubsup><mi>h</mi><mi>t</mi><mrow><mo stretchy=\"false\">(</mo><mi>l</mi><mo stretchy=\"false\">)</mo></mrow></msubsup></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>l</mi></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><msubsup><mi>z</mi><mi>t</mi><mrow><mo stretchy=\"false\">(</mo><mi>l</mi><mo stretchy=\"false\">)</mo></mrow></msubsup><mo>=</mo><mrow><msubsup><mi>h</mi><mi>t</mi><mrow><mo stretchy=\"false\">(</mo><mi>l</mi><mo stretchy=\"false\">)</mo></mrow></msubsup><mo>+</mo><msubsup><mi>e</mi><mi>depth</mi><mrow><mo stretchy=\"false\">(</mo><mi>l</mi><mo stretchy=\"false\">)</mo></mrow></msubsup></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msubsup><mi>e</mi><mi>depth</mi><mrow><mo stretchy=\"false\">(</mo><mi>l</mi><mo stretchy=\"false\">)</mo></mrow></msubsup></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>K</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>t</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>T</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>x</mi><mrow><mi>t</mi><mo>+</mo><mi>T</mi></mrow></msub></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><msub><mi>p</mi><mi>T</mi></msub><mrow><mo>(</mo><msub><mi>x</mi><mrow><mi>t</mi><mo>+</mo><mi>T</mi></mrow></msub><mo lspace=\"0em\" rspace=\"0.167em\">∣</mo><msub><mi>x</mi><mrow><mphantom></mphantom><mo>&lt;</mo><mrow><mi>t</mi><mo>+</mo><mi>T</mi></mrow></mrow></msub><mo>)</mo></mrow><mo>=</mo><msub><mi>p</mi><mi>T</mi></msub><mrow><mo>(</mo><msub><mi>x</mi><mrow><mi>t</mi><mo>+</mo><mi>T</mi></mrow></msub><mo lspace=\"0em\" rspace=\"0.167em\">∣</mo><msub><mi>x</mi><mrow><mphantom></mphantom><mo>&lt;</mo><mi>t</mi></mrow></msub><mo>,</mo><msub><mi>x</mi><mrow><mi>t</mi><mo lspace=\"0.278em\" rspace=\"0.278em\">:</mo><mrow><mrow><mi>t</mi><mo>+</mo><mi>T</mi></mrow><mo>−</mo><mn>1</mn></mrow></mrow></msub><mo>)</mo></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>h</mi><mi>T</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>x</mi><mrow><mphantom></mphantom><mo>&lt;</mo><mi>t</mi></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>h</mi><mi>T</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>x</mi><msub><mrow></mrow><mrow><mi>t</mi><mo lspace=\"0.278em\" rspace=\"0.278em\">:</mo><mrow><mrow><mi>t</mi><mo>+</mo><mi>T</mi></mrow><mo>−</mo><mn>1</mn></mrow></mrow></msub></mrow></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><msub><mi>s</mi><mi>T</mi></msub><mo>=</mo><mrow><msub><mi>g</mi><mi>ϕ</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo>(</mo><msub><mi>s</mi><mrow><mi>T</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>,</mo><mrow><mi>E</mi><mo>⁡</mo><mrow><mo stretchy=\"false\">(</mo><msub><mi>x</mi><mrow><mrow><mi>t</mi><mo>+</mo><mi>T</mi></mrow><mo>−</mo><mn>1</mn></mrow></msub><mo stretchy=\"false\">)</mo></mrow></mrow><mo>)</mo></mrow></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>E</mi><mo>⁡</mo><mrow><mo stretchy=\"false\">(</mo><mo lspace=\"0em\" rspace=\"0em\">⋅</mo><mo stretchy=\"false\">)</mo></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>T</mi></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><msub><mi>q</mi><mrow><mi>θ</mi><mo>,</mo><mi>ϕ</mi></mrow></msub><mrow><mo>(</mo><msub><mi>x</mi><mrow><mi>t</mi><mo>+</mo><mi>T</mi></mrow></msub><mo lspace=\"0em\" rspace=\"0.167em\">∣</mo><msub><mi>h</mi><mi>T</mi></msub><mo>,</mo><msub><mi>s</mi><mi>T</mi></msub><mo>)</mo></mrow><mo>≈</mo><msub><mi>p</mi><mi>T</mi></msub><mrow><mo>(</mo><msub><mi>x</mi><mrow><mi>t</mi><mo>+</mo><mi>T</mi></mrow></msub><mo lspace=\"0em\" rspace=\"0.167em\">∣</mo><msub><mi>x</mi><mrow><mphantom></mphantom><mo>&lt;</mo><mi>t</mi></mrow></msub><mo>,</mo><msub><mi>x</mi><mrow><mi>t</mi><mo lspace=\"0.278em\" rspace=\"0.278em\">:</mo><mrow><mrow><mi>t</mi><mo>+</mo><mi>T</mi></mrow><mo>−</mo><mn>1</mn></mrow></mrow></msub><mo>)</mo></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>h</mi><mi>T</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>s</mi><mi>T</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>D</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>V</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>D</mi><mo lspace=\"0.222em\" rspace=\"0.222em\">×</mo><mi>V</mi></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>K</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>V</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>i</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msubsup><mi>p</mi><mi>i</mi><mi>T</mi></msubsup><mo>,</mo><msubsup><mi>p</mi><mi>i</mi><mi>H</mi></msubsup><mo>,</mo><msub><mi>q</mi><mi>i</mi></msub></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>y</mi><mi>i</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mo rspace=\"0.055em\">−</mo><msub><mo>∑</mo><mi>i</mi></msub><msub><mi>w</mi><mi>i</mi></msub><mi>log</mi><msubsup><mi>p</mi><mi>i</mi><mi>H</mi></msubsup><mrow><mo stretchy=\"false\">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo stretchy=\"false\">)</mo></mrow></mrow></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><msub><mi>ℒ</mi><mi>warmup</mi></msub><mo rspace=\"0.111em\">=</mo><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover><msub><mi>w</mi><mi>i</mi></msub><msub><mi>D</mi><mi>KL</mi></msub><mrow><mo>(</mo><msubsup><mi>p</mi><mi>i</mi><mi>H</mi></msubsup><mo lspace=\"0em\" rspace=\"0.337em\">∥</mo><msub><mi>q</mi><mi>i</mi></msub><mo>)</mo></mrow><mo rspace=\"0.111em\">=</mo><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>K</mi></munderover><msub><mi>w</mi><mi>i</mi></msub><munder><mo>∑</mo><mrow><mi>v</mi><mo>∈</mo><mi>𝒱</mi></mrow></munder><msubsup><mi>p</mi><mi>i</mi><mi>H</mi></msubsup><mrow><mo stretchy=\"false\">(</mo><mi>v</mi><mo rspace=\"0.167em\" stretchy=\"false\">)</mo></mrow><mi>log</mi><mfrac><mrow><msubsup><mi>p</mi><mi>i</mi><mi>H</mi></msubsup><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>v</mi><mo stretchy=\"false\">)</mo></mrow></mrow><mrow><msub><mi>q</mi><mi>i</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>v</mi><mo stretchy=\"false\">)</mo></mrow></mrow></mfrac></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>w</mi><mi>i</mi></msub><mo>=</mo><mrow><mi>exp</mi><mo>⁡</mo><mrow><mo stretchy=\"false\">(</mo><mfrac><mrow><mo>−</mo><mrow><mo stretchy=\"false\">(</mo><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow><mo stretchy=\"false\">)</mo></mrow></mrow><mi>γ</mi></mfrac><mo stretchy=\"false\">)</mo></mrow></mrow></mrow></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><msub><mi>ℒ</mi><mi>stable</mi></msub><mo>=</mo><mrow><mrow><msub><mi>λ</mi><mi>CE</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><msub><mi>ℒ</mi><mi>CE</mi></msub></mrow><mo>+</mo><mrow><msub><mi>λ</mi><mi>TV</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><msub><mi>ℒ</mi><mi>TV</mi></msub></mrow></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>ℒ</mi><mi>CE</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>ℒ</mi><mi>TV</mi></msub><mo rspace=\"0.111em\">=</mo><mrow><msub><mo>∑</mo><mi>i</mi></msub><mrow><msub><mi>w</mi><mi>i</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><msub><mrow><mo stretchy=\"false\">‖</mo><mrow><msubsup><mi>p</mi><mi>i</mi><mi>T</mi></msubsup><mo>−</mo><msub><mi>q</mi><mi>i</mi></msub></mrow><mo stretchy=\"false\">‖</mo></mrow><mn>1</mn></msub></mrow></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>K</mi><mo>=</mo><mn>7</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>R</mi><mo>=</mo><mrow><mn>320</mn><mo>/</mo><mn>512</mn></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>τ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>2</mn><mo lspace=\"0.222em\">×</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>2</mn><mo>∼</mo><mn>6</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>70</mn><mo>%</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>2560</mn><mo>/</mo><mn>4096</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>R</mi><mo>=</mo><mrow><mn>320</mn><mo>/</mo><mn>512</mn></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>K</mi><mo>=</mo><mn>7</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>4</mn><mo lspace=\"0.222em\" rspace=\"0.222em\">×</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>4</mn></mrow></msup></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>γ</mi></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><mrow><msub><mi>ℒ</mi><mi>stable</mi></msub><mo>=</mo><mrow><mrow><msub><mi>λ</mi><mi>CE</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><msub><mi>ℒ</mi><mi>CE</mi></msub></mrow><mo>+</mo><mrow><msub><mi>λ</mi><mi>TV</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><msub><mi>ℒ</mi><mi>TV</mi></msub></mrow></mrow></mrow><mo>,</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>λ</mi><mi>CE</mi></msub><mo>=</mo><mn>0.1</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>λ</mi><mi>TV</mi></msub><mo>=</mo><mn>1</mn></mrow></semantics></math>"
+  ],
+  "refs": [
+    [
+      "bib.bib6",
+      "Austin et al. (2021) J. Austin, D. D. Johnson, J. Ho, D. Tarlow, and R. Van Den Berg Structured denoising diffusion models in discrete state-spaces. Advances in neural information processing systems 34, pp. 17981–17993."
+    ],
+    [
+      "bib.bib12",
+      "Bai et al. (2024) Y. Bai, X. Lv, J. Zhang, H. Lyu, J. Tang, Z. Huang, Z. Du, X. Liu, A. Zeng, L. Hou, Y. Dong, J. Tang, and J. Li LongBench: a bilingual, multitask benchmark for long context understanding. In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), Bangkok, Thailand, pp. 3119–3137. External Links: Link, Document"
+    ],
+    [
+      "bib.bib24",
+      "Chen et al. (2026) J. Chen, Y. Liang, and Z. Liu Dflash: block diffusion for flash speculative decoding. arXiv preprint arXiv:2602.06036."
+    ],
+    [
+      "bib.bib13",
+      "Chen et al. (2021) M. Chen, J. Tworek, H. Jun, Q. Yuan, H. P. de Oliveira Pinto, J. Kaplan, H. Edwards, Y. Burda, N. Joseph, G. Brockman, A. Ray, R. Puri, G. Krueger, M. Petrov, H. Khlaaf, G. Sastry, P. Mishkin, B. Chan, S. Gray, N. Ryder, M. Pavlov, A. Power, L. Kaiser, M. Bavarian, C. Winter, P. Tillet, F. P. Such, D. Cummings, M. Plappert, F. Chantzis, E. Barnes, A. Herbert-Voss, W. H. Guss, A. Nichol, A. Paino, N. Tezak, J. Tang, I. Babuschkin, S. Balaji, S. Jain, W. Saunders, C. Hesse, A. N. Carr, J. Leike, J. Achiam, V. Misra, E. Morikawa, A. Radford, M. Knight, M. Brundage, M. Murati, K. Mayer, P. Welinder, B. McGrew, D. Amodei, S. McCandlish, I. Sutskever, and W. Zaremba Evaluating large language models trained on code. External Links: 2107.03374"
+    ],
+    [
+      "bib.bib25",
+      "Cheng et al. (2026) X. Cheng, X. Yu, C. Shao, J. Li, Y. Xiong, Y. Qian, J. Zhu, S. Ma, X. Zhang, J. Ye, et al. DSpark: confidence-scheduled speculative decoding with semi-autoregressive generation. arXiv preprint arXiv:2607.05147."
+    ],
+    [
+      "bib.bib4",
+      "Cobbe et al. (2021) K. Cobbe, V. Kosaraju, M. Bavarian, M. Chen, H. Jun, L. Kaiser, M. Plappert, J. Tworek, J. Hilton, R. Nakano, et al. Training verifiers to solve math word problems. arXiv preprint arXiv:2110.14168."
+    ],
+    [
+      "bib.bib27",
+      "Dao et al. (2022) T. Dao, D. Fu, S. Ermon, A. Rudra, and C. Ré Flashattention: fast and memory-efficient exact attention with io-awareness. Advances in neural information processing systems 35, pp. 16344–16359."
+    ],
+    [
+      "bib.bib8",
+      "Fang et al. (2026) S. Fang, Y. Wang, X. Liu, J. Lu, C. Tan, X. Chen, Y. Zheng. X. Huang, and X. Qiu AgentLongBench: a controllable long benchmark for long-contexts agents via environment rollouts. External Links: 2601.20730, Link"
+    ],
+    [
+      "bib.bib26",
+      "Hong et al. (2024) K. Hong, G. Dai, J. Xu, Q. Mao, X. Li, J. Liu, K. Chen, Y. Dong, and Y. Wang Flashdecoding++: faster large language model inference with asynchronization, flat gemm optimization, and heuristics. Proceedings of Machine Learning and Systems 6, pp. 148–161."
+    ],
+    [
+      "bib.bib3",
+      "Huang et al. (2026) J. Huang, Y. Zhang, Q. Zhang, H. Lin, H. Xu, and L. Zhang Domino: decoupling causal modeling from autoregressive drafting in speculative decoding. arXiv preprint arXiv:2605.29707."
+    ],
+    [
+      "bib.bib2",
+      "inco.ai (2026) inco.ai DFlash 2: keep drafting parallel. Note: [Online]https://inco.ai/blog/dflash2/"
+    ],
+    [
+      "bib.bib14",
+      "Jain et al. (2025) N. Jain, A. Gu, W. Li, F. Yan, T. Zhang, S. Wang, A. Solar-Lezama, K. Sen, and I. Stoica Livecodebench: holistic and contamination free evaluation of large language models for code. In International Conference on Learning Representations, Vol. 2025, pp. 58791–58831."
+    ],
+    [
+      "bib.bib9",
+      "Jimenez et al. (2024) C. E. Jimenez, J. Yang, A. Wettig, S. Yao, K. Pei, O. Press, and K. R. Narasimhan SWE-bench: can language models resolve real-world github issues?. In The Twelfth International Conference on Learning Representations, External Links: Link"
+    ],
+    [
+      "bib.bib20",
+      "Kwon et al. (2023) W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. E. Gonzalez, H. Zhang, and I. Stoica Efficient memory management for large language model serving with pagedattention. In Proceedings of the ACM SIGOPS 29th Symposium on Operating Systems Principles,"
+    ],
+    [
+      "bib.bib23",
+      "Li et al. (2024) J. Li, J. Xu, S. Huang, Y. Chen, W. Li, J. Liu, Y. Lian, J. Pan, L. Ding, H. Zhou, et al. Large language model inference acceleration: a comprehensive hardware perspective. arXiv preprint arXiv:2410.04466."
+    ],
+    [
+      "bib.bib17",
+      "Li et al. (2026) Y. Li, F. Wei, C. Zhang, and H. Zhang Eagle-3: scaling up inference acceleration of large language models via training-time test. Advances in Neural Information Processing Systems 38, pp. 136737–136756."
+    ],
+    [
+      "bib.bib5",
+      "Lightman et al. (2023) H. Lightman, V. Kosaraju, Y. Burda, H. Edwards, B. Baker, T. Lee, J. Leike, J. Schulman, I. Sutskever, and K. Cobbe Let’s verify step by step. arXiv preprint arXiv:2305.20050."
+    ],
+    [
+      "bib.bib7",
+      "Liu et al. (2024) X. Liu, H. Yu, H. Zhang, Y. Xu, X. Lei, H. Lai, Y. Gu, H. Ding, K. Men, K. Yang, et al. Agentbench: evaluating llms as agents. In International Conference on Learning Representations, Vol. 2024, pp. 52989–53046."
+    ],
+    [
+      "bib.bib28",
+      "Moon et al. (2024) S. Moon, J. Kim, J. Kim, S. Hong, J. Cha, M. Kim, S. Lim, G. Choi, D. Seo, J. Kim, et al. A latency processing unit: a latency-optimized and highly scalable processor for large language model inference. IEEE Micro 44 (6), pp. 17–33."
+    ],
+    [
+      "bib.bib31",
+      "Nathawani et al. (2025) Nemotron-Post-Training-Dataset-v2 External Links: Link"
+    ],
+    [
+      "bib.bib18",
+      "NVIDIA (2026) NVIDIA Co-designing ai models using speculative decoding for faster llm inference. Note: [Online]https://developer.nvidia.com/blog/co-designing-ai-models-using-speculative-decoding-for-faster-llm-inference/"
+    ],
+    [
+      "bib.bib29",
+      "Prabhakar et al. (2024) R. Prabhakar, R. Sivaramakrishnan, D. Gandhi, Y. Du, M. Wang, X. Song, K. Zhang, T. Gao, A. Wang, X. Li, et al. Sambanova sn40l: scaling the ai memory wall with dataflow and composition of experts. In 2024 57th IEEE/ACM International Symposium on Microarchitecture (MICRO), pp. 1353–1366."
+    ],
+    [
+      "bib.bib11",
+      "RedHatAI (2026) RedHatAI Qwen3-4b-speculator.dflash2. Note: https://huggingface.co/RedHatAI/Qwen3-4B-speculator.dflash2"
+    ],
+    [
+      "bib.bib16",
+      "Taori et al. (2023) R. Taori, I. Gulrajani, T. Zhang, Y. Dubois, X. Li, C. Guestrin, P. Liang, and T. B. Hashimoto Stanford alpaca: an instruction-following llama model. GitHub. Note: https://github.com/tatsu-lab/stanford_alpaca"
+    ],
+    [
+      "bib.bib21",
+      "Xu et al. (2026) A. Xu, B. Lin, B. Xue, B. Wang, B. Xu, B. Wu, B. Zhang, C. Lin, C. Dong, C. Ling, et al. Deepseek-v4: towards highly efficient million-token context intelligence. arXiv preprint arXiv:2606.19348."
+    ],
+    [
+      "bib.bib30",
+      "Xu et al. (2024) T. Xu, E. Helenowski, K. A. Sankararaman, D. Jin, K. Peng, E. Han, S. Nie, C. Zhu, H. Zhang, W. Zhou, et al. The perfect blend: redefining rlhf with mixture of judges. arXiv preprint arXiv:2409.20370."
+    ],
+    [
+      "bib.bib10",
+      "Yan et al. (2024) F. Yan, H. Mao, C. C. Ji, T. Zhang, S. G. Patil, I. Stoica, and J. E. Gonzalez Berkeley function calling leaderboard. Note: https://gorilla.cs.berkeley.edu/blogs/8_berkeley_function_calling_leaderboard.html"
+    ],
+    [
+      "bib.bib1",
+      "Zhang et al. (2026) Y. Zhang, L. Zhang, B. Cui, and X. Miao DFlow: enabling verifier information flow in block diffusion speculative decoding. arXiv preprint arXiv:2609.06498."
+    ],
+    [
+      "bib.bib15",
+      "Zheng et al. (2023) L. Zheng, W. Chiang, Y. Sheng, S. Zhuang, Z. Wu, Y. Zhuang, Z. Lin, Z. Li, D. Li, E. Xing, et al. Judging llm-as-a-judge with mt-bench and chatbot arena. Advances in neural information processing systems 36, pp. 46595–46623."
+    ],
+    [
+      "bib.bib19",
+      "Zheng et al. (2024) L. Zheng, L. Yin, Z. Xie, C. Sun, J. Huang, C. H. Yu, S. Cao, C. Kozyrakis, I. Stoica, J. E. Gonzalez, et al. Sglang: efficient execution of structured language model programs. Advances in neural information processing systems 37, pp. 62557–62583."
+    ],
+    [
+      "bib.bib22",
+      "Zhou et al. (2024) Z. Zhou, X. Ning, K. Hong, T. Fu, J. Xu, S. Li, Y. Lou, L. Wang, Z. Yuan, X. Li, et al. A survey on efficient inference for large language models. arXiv preprint arXiv:2404.14294."
+    ]
+  ]
+}

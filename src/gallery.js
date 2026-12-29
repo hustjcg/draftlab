@@ -38,6 +38,7 @@ function expandFigure(a,art=paperFigure(a)){
 document.addEventListener('click',e=>{
  const zoom=e.target.closest('.dlZoom')
  if(zoom){
+  if(zoom.dataset.paper)return zoomPaper(zoom)
   const caption=zoom.nextElementSibling
   expandFigure({name:'DLite',caption:caption.firstElementChild.textContent,guide:caption.lastChild.textContent},{
     link:'DLite',image:zoom.querySelector('img').outerHTML,

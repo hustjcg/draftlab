@@ -1,0 +1,100 @@
+{
+  "version": "2611.37561v2",
+  "title": "DMTP: A Better First Token for Block Drafting via MTP",
+  "authors": "Yuhao Shen, Jianuo Huang, Yi Zhang, Yang Xu, Hao Yu, Xin Wang, Yucheng Li, Huiqiang Jiang, Xi Lin, Di Liu, Jun Zhang, Tianyu Liu, Bo Zheng, Dayiheng Liu, Jianwei Zhang, Cong Wang",
+  "license": null,
+  "rows": [
+    {
+      "type": "H1",
+      "i": 0,
+      "en": "DMTP: Why let the native MTP head go first?",
+      "zh": "DMTP：让原生多词元预测先起一步"
+    },
+    {
+      "type": "H2",
+      "i": 1,
+      "en": "Start with the first proposal",
+      "zh": "先看第一个候选"
+    },
+    {
+      "type": "P",
+      "i": 2,
+      "en": "Imagine a drafter proposes A, B, C and D. The verifier can check several positions at once, but only a consecutive prefix can be committed. If A fails, the other three predictions no longer follow the prefix the verifier just chose.",
+      "zh": "假设草稿模型给出四个候选 A、B、C、D。主模型可以一次检查多个位置，但输出只能接收从左到右连续通过的部分。如果第一个候选 A 就被拒绝，后面三个即使看起来合理，也无法直接接在修正后的词元后。因为它们对应的前缀已经变了。"
+    },
+    {
+      "type": "P",
+      "i": 3,
+      "en": "The positions have unequal leverage. A better first proposal can also make positions two through four useful. Improving only the fourth proposal helps exclusively in rounds where the first three pass.",
+      "zh": "因此，四个位置的重要性不同。若只改进第一位的条件接受率，能从中受益的还有后续三个位置。若只改进第四位，收益只会出现在前三位已经通过的轮次。"
+    },
+    {
+      "type": "H2",
+      "i": 4,
+      "en": "How the two predictors cooperate",
+      "zh": "主模型的预测头与并行草稿怎样协作"
+    },
+    {
+      "type": "P",
+      "i": 5,
+      "en": "The target’s native multi-token prediction module (MTP) takes one step to propose the first token. Stopping there avoids a chain of serial MTP calls. That first token is still a proposal, subject to verification.",
+      "zh": "DMTP 利用随目标模型一起训练的多词元预测模块（MTP）先提出一个候选。它只负责开头，避免把整块生成变成多步串行预测。此时首个候选依然需要验证。"
+    },
+    {
+      "type": "P",
+      "i": 6,
+      "en": "DFlash now predicts the remaining positions in parallel, conditioned on a specific first token. A small residual from the MTP hidden state augments that token’s embedding, carrying information that the token ID alone would discard. The target then verifies the block and commits the valid prefix.",
+      "zh": "接下来，DFlash 看到具体的首词元，再并行补出余下候选。首词元的嵌入还叠加了来自 MTP 隐藏状态的轻量残差信号，让后续预测能利用选词时产生的额外信息。最后由目标模型按顺序接收通过的前缀。"
+    },
+    {
+      "type": "H2",
+      "i": 7,
+      "en": "A four-position example",
+      "zh": "算一个四位置的例子"
+    },
+    {
+      "type": "P",
+      "i": 8,
+      "en": "In this illustrative example the four conditional acceptance rates are 60%, 80%, 75% and 50%. Multiplying along the prefix gives 60%, 48%, 36% and 18% as the probabilities of actually committing each token. Their sum is 1.62 accepted draft tokens per round.",
+      "zh": "下面是教学算例。若四个位置在前缀通过条件下的接受率依次为 60%、80%、75%、50%，则四个位置真正写入输出的概率是 60%、48%、36%、18%。相加得到每轮平均接受 1.62 个草稿词元。"
+    },
+    {
+      "type": "P",
+      "i": 9,
+      "en": "Raise only the first probability to 80%. The products become 80%, 64%, 48% and 24%, giving 2.16 accepted drafts. Including one verifier token, output grows from 2.62 to 3.16 tokens per round. To save time, the additional per-round cost must stay below the roughly 20.6% output gain.",
+      "zh": "只把第一位提到 80%，各位置写入概率变为 80%、64%、48%、24%，平均接受数升至 2.16。加上目标模型额外提供的一个词元，每轮输出从 2.62 增至 3.16。要缩短总时间，新增开销就要低于约 20.6% 的每轮产出增幅。"
+    },
+    {
+      "type": "H2",
+      "i": 10,
+      "en": "Reading the experimental comparisons",
+      "zh": "读实验时注意比较对象"
+    },
+    {
+      "type": "P",
+      "i": 11,
+      "en": "The paper studies Qwen3.6-27B, Qwen3.6-35B-A3B and Qwen3.8-Next-120B. The peak 35.64% long-context gain compares accepted length with DFlash2. The 17.10–23.75% serving gain compares throughput with DFlash. These figures use different metrics and baselines.",
+      "zh": "原论文在 Qwen3.6-27B、Qwen3.6-35B-A3B 和 Qwen3.8-Next-120B 上比较。长上下文下最高 35.64% 的增幅指相对 DFlash2 的接受长度。服务吞吐量增加 17.10%–23.75% 则以 DFlash 为基线。这两组数字不能直接换算。"
+    },
+    {
+      "type": "H2",
+      "i": 12,
+      "en": "What to check in a reproduction",
+      "zh": "复现实验可以先检查什么"
+    },
+    {
+      "type": "P",
+      "i": 13,
+      "en": "First check that the target checkpoint includes a working native MTP module. Keep prompts, sampling, draft budget and concurrency fixed. Track first-position acceptance, tokens per round, round latency and throughput. If the first proposal improves but latency does not, time the MTP pass, parallel drafting and verification separately.",
+      "zh": "先确认目标权重包含可用的原生 MTP 模块。固定提示、采样、候选数和并发，分别记录首位置接受率、每轮实际输出、每轮耗时与系统吞吐量。若首位置改善而总耗时没有下降，先拆分 MTP 前向、并行起草和验证的时间。"
+    },
+    {
+      "type": "P",
+      "i": 14,
+      "en": "The Qwen3-8B and DSpark example on this site illustrates acceptance length. It does not establish DMTP performance. Match the serving implementation to the paper version before reproducing its results.",
+      "zh": "本站 Qwen3-8B 与 DSpark 的训练案例能帮助理解接受长度，但不能替代 DMTP 的部署数据。复现时请按论文版本检查对应的推理实现。"
+    }
+  ],
+  "math": [],
+  "refs": []
+}

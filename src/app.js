@@ -140,24 +140,26 @@ function repoLink(){
  return url?`<a class="icbtn" href="${url}" target="_blank" rel="noopener" aria-label="GitHub 仓库">${ic('GitBranch')}</a>`:''
 }
 function newsMeta(f){
+ if(f.paper)return readerMeta(f)
  return '<div class="newsMeta"><span class="newsKind">'+esc(f.kind)+'</span><span>'+esc(f.source)+'</span><time datetime="'+f.date+'">'+f.date+'</time></div>'
 }
 function newsPage(anchor,section){
  const list=frontier.items, entry=list.find(f=>f.id===anchor)
  if(entry){
    const f=entry
+   if(f.paper)return openReader(f,section)
    document.title=f.title+' · 前沿追踪 · DraftLab'
    const refs=f.refs.map(([label,url])=>'<a class="newsRef" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+ic('ArrowUpRight')+'</a>').join('')
    main.innerHTML='<div class="page readingNews"><div class="between articlebar"><nav class="crumb" aria-label="当前位置"><a href="#home">首页</a>'+ic('ChevronRight')+'<a href="#frontier">前沿追踪</a>'+ic('ChevronRight')+'<a aria-current="page" href="#frontier/'+f.id+'">'+esc(f.short)+'</a></nav><button id="share" class="smalllink">'+ic('Link')+'复制链接</button></div>'+
-    '<div class="reading"><article class="paper panel">'+newsMeta(f)+'<h1>'+esc(f.title)+'</h1>'+(f.translation?'<div class="dlText">'+f.translation.html+'</div>':'<div class="hint">'+esc(f.summary)+'</div>'+extract(f)+
+    '<div class="reading"><article class="paper panel">'+newsMeta(f)+'<h1>'+esc(f.title)+'</h1>'+('<div class="hint">'+esc(f.summary)+'</div>'+extract(f)+
     [[f.question,f.body],['方法与变化',f.idea],['适用条件',f.limit],['实验建议',f.tip]].map(([h,t])=>'<h2>'+esc(h)+'</h2><p>'+esc(t)+'</p>').join(''))+
     '<h2>原始资料</h2>'+refs+'<div class="between next wrap"><a class="row" href="#frontier">'+ic('ArrowLeft')+'全部动态</a><a class="row" href="#'+f.related+'">相关知识 · '+esc(names[f.related])+ic('ArrowRight')+'</a></div></article><nav class="docnav" aria-label="本篇导航"><b>本篇导航</b><div id="anchors"></div></nav></div></div>'
    wirePaper(section,'frontier/'+f.id)
    return
  }
- const tabs=['全部','论文全译','论文解读','版本更新']
+ const tabs=['全部','双语阅读','论文解读','版本更新']
  main.innerHTML='<div class="page newsPage">'+crumb()+'<div class="between wrap newsHead"><h1 class="title">前沿追踪</h1><span>中文内容更新至 '+frontier.reviewed+'</span></div>'+
- makeSpotlight()+'<div class="newsColumns"><section class="curated"><h2>精选内容</h2>'+
+ paperShelf(list)+makeSpotlight()+'<div class="newsColumns"><section class="curated"><h2>精选内容</h2>'+
  '<div class="between newsTools"><div role="group" aria-label="内容类型">'+tabs.map(t=>'<button>'+t+'</button>').join('')+'</div><span id="newsCount" aria-live="polite"></span></div>'+
  '<div class="newsList"></div></section>'+sourcePanel()+'</div></div>'
  $$('.focusTabs button').forEach(b=>b.onclick=()=>switchFocus(b.dataset.key))
@@ -259,7 +261,8 @@ function wirePaper(anchor,path=route){
  hs.forEach((h,i)=>{h.id='sect'+i})
  $('#anchors').innerHTML=hs.map((h,i)=>`<a href="#${path}/${i}">${h.matches('.excerpt')?'原文摘录':esc(h.textContent)}</a>`).join('')
  const update=()=>{
-   let selected=Math.max(0,hs.filter(h=>h.getBoundingClientRect().top<130).length-1)
+   const threshold=$('.readerBar')?.getBoundingClientRect().bottom+28||130
+   let selected=Math.max(0,hs.filter(h=>h.getBoundingClientRect().top<threshold).length-1)
    if(scrollY>0&&scrollY+innerHeight>=document.documentElement.scrollHeight-2){
      selected=hs[Number(anchor)]?.getBoundingClientRect().top>=90?Number(anchor):hs.length-1
    }
@@ -339,7 +342,7 @@ function lab(){
  $('#big').onclick=()=>choose(true);$('#tiny').onclick=()=>choose(false);choose(true)
 }
 const index=nav.filter(v=>!v[0].startsWith('doc')).map(([key,i,t])=>[key,i,t,(lessons[key]||[]).flat().join(' ')])
-frontier.items.forEach(f=>index.push(['frontier/'+f.id,'Activity',f.title,[f.source,f.kind,f.translation?.search,f.quote,f.summary,f.body,f.idea,f.limit,f.tip,...f.refs.map(([label])=>label)].join(' ')]))
+frontier.items.forEach(f=>index.push(['frontier/'+f.id,'Activity',f.title,[f.source,f.kind,f.short,f.paper?.title,f.paper?.authors,f.translation?.search,f.paper?.rows.map(r=>[r.zh,r.en].join(' ')).join(' '),f.quote,f.summary,f.body,f.idea,f.limit,f.tip,...f.refs.map(([label])=>label)].join(' ')]))
 defs.forEach(([en,cn,txt],i)=>index.push(['terms/'+i,'BookOpenText',en+' · '+cn,txt]))
 docs.forEach((d,i)=>{const template=document.createElement('template');template.innerHTML=d.html;const el=template.content;let a=['doc'+i,'FileText',d.name,''];let h=0
  for(const child of el.children){if(child.tagName==='H2'){index.push(a);a=['doc'+i+'/'+h++,'FileText',child.textContent+' · '+d.name,'']}a[3]+=child.textContent+' '}index.push(a)})

@@ -3,11 +3,11 @@
   "items": [
     {
       "id": "dlite",
-      "kind": "论文全译",
+      "kind": "双语阅读",
       "date": "2026-10-16",
       "source": "arXiv · 2610.23787v1",
       "title": "DLite：面向智能体的无历史投机解码",
-      "short": "DLite 中文全译",
+      "short": "DLite",
       "summary": "目标模型已经读过全部上下文，草稿模型还需要保存一份历史缓存吗？DLite 用多层隐藏状态和局部预测完成起草。",
       "related": "hidden",
       "refs": [
@@ -322,6 +322,90 @@
         ]
       ],
       "quote": "Repeatedly producing long code blocks makes token-by-token decoding a major latency bottleneck."
+    },
+    {
+      "id": "dfly2",
+      "short": "DFly2",
+      "kind": "双语阅读",
+      "date": "2026-11-25",
+      "source": "arXiv · 2611.34776v1",
+      "title": "DFly2：共享目标模型的稀疏性，加速长上下文投机解码",
+      "summary": "目标模型已经选过要读的位置。草稿层如何同时复用键值缓存与索引，减少长文本下重复的计算和存储？",
+      "related": "hidden",
+      "refs": [
+        [
+          "arXiv 原文与版本信息",
+          "https://arxiv.org/abs/2611.34776v1"
+        ],
+        [
+          "英文论文（PDF）",
+          "https://arxiv.org/pdf/2611.34776v1"
+        ]
+      ]
+    },
+    {
+      "id": "dmtp",
+      "short": "DMTP",
+      "kind": "双语阅读",
+      "date": "2026-11-30",
+      "source": "arXiv · 2611.37561v2",
+      "title": "DMTP：让原生多词元预测先起一步",
+      "summary": "用四个词元的例子理解首个候选对整块的影响，以及 MTP 和 DFlash 如何分工。",
+      "related": "intro",
+      "refs": [
+        [
+          "arXiv 原文与版本信息",
+          "https://arxiv.org/abs/2611.37561v2"
+        ],
+        [
+          "英文论文（PDF）",
+          "https://arxiv.org/pdf/2611.37561v2"
+        ],
+        [
+          "作者代码",
+          "https://github.com/Sylvan820/sglang-dmtp"
+        ]
+      ]
+    },
+    {
+      "id": "freelong",
+      "short": "FreeLong",
+      "kind": "双语阅读",
+      "date": "2026-12-02",
+      "source": "arXiv · 2612.03576v1",
+      "title": "FreeLong：什么限制了长上下文投机解码？",
+      "summary": "长文本下，草稿模型究竟是读得太多，还是关键信息离得太远？对照实验与免训练的句子重排方法。",
+      "related": "arch",
+      "refs": [
+        [
+          "arXiv 原文与版本信息",
+          "https://arxiv.org/abs/2612.03576v1"
+        ],
+        [
+          "英文论文（PDF）",
+          "https://arxiv.org/pdf/2612.03576v1"
+        ]
+      ]
+    },
+    {
+      "id": "dspine",
+      "short": "DSpine",
+      "kind": "双语阅读",
+      "date": "2026-10-10",
+      "source": "arXiv · 2609.36173v2",
+      "title": "DSpine：并行起草中的相邻因果注入",
+      "summary": "各位置并行更新时，如何把前一位置的预测传给下一位置？从浅层读出到转移缓存。",
+      "related": "arch",
+      "refs": [
+        [
+          "arXiv 原文与版本信息",
+          "https://arxiv.org/abs/2609.36173v2"
+        ],
+        [
+          "英文论文（PDF）",
+          "https://arxiv.org/pdf/2609.36173v2"
+        ]
+      ]
     }
   ]
 }

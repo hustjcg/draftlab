@@ -1,0 +1,6029 @@
+{
+  "version": "2609.36173v2",
+  "title": "Draft in Parallel, Condition Through Depth: Adjacent Causal Injection for Speculative Decoding",
+  "authors": "Haohui Zhang, Keyu Chen, Haocheng Sun, Weibo Gu, Ruizhi Qiao, Xing Sun, Bo Jiang",
+  "license": "by",
+  "rows": [
+    {
+      "i": 0,
+      "type": "H1",
+      "en": "Draft in Parallel, Condition Through Depth: Adjacent Causal Injection for Speculative Decoding",
+      "zh": "并行起草，沿深度建立条件依赖：投机解码中的相邻因果注入"
+    },
+    {
+      "i": 1,
+      "type": "H6",
+      "en": "Abstract",
+      "zh": "摘要"
+    },
+    {
+      "i": 2,
+      "type": "P",
+      "en": "Parallel speculative drafting generates multiple candidates in one backbone pass, but independent token selection can produce inconsistent continuations that shorten the accepted prefix. Existing methods mostly leave conditional decoding to a lightweight module after the backbone, which limits the flow of predecessor information to successors. Our analysis of DFlash shows that early positions already form recoverable predictions in shallow layers, and that accurate adjacent predecessors help successors more when they enter earlier. We therefore propose DSpine, a drafter with causal conditioning injection throughout the backbone: at every layer, gated adjacent injection writes each predecessor’s predicted feature into its successor, so the causal conditioning chain unfolds over network depth while all positions update in parallel. A unified transfer space built from the target model’s output embeddings unifies layer-wise injection with predecessor-conditioned decoding, and layer-wise output-embedding supervision promotes the formation of predicted features in shallow layers. Fused kernels and a transition cache execute both efficiently in parallel within SGLang. Across seven math, code, and chat benchmarks, DSpine achieves the longest acceptance length at both temperatures on Qwen3-4B and Qwen3-8B. At temperature zero on Qwen3-8B, it raises the seven-benchmark mean from DFlash’s 3.77 to 4.82 (+27.8%); in SGLang serving tests, it delivers 23.3% higher throughput than DFlash on average.",
+      "zh": "并行起草只需一次主干前向即可得到多个候选，但各位置独立选词可能导致续写不一致，缩短接受前缀。已有方法多将条件解码交给主干后的轻量模块，限制了前驱信息传播。我们发现 DFlash 靠前位置在浅层已有可读出的预测，准确的相邻前驱越早进入，后继收益越大。据此提出 DSpine，每层用门控将前驱预测特征写入后继，因果链沿网络深度展开，各位置并行更新。目标输出嵌入构成统一传递空间，连接逐层注入与前驱条件解码。逐层监督促进浅层形成预测。融合内核和转移缓存支持 SGLang 高效并行执行。在七项数学、代码、对话基准上，两种温度和两种 Qwen3 模型下均取得最长接受长度。Qwen3-8B 零温度下均值从 DFlash 的 3.77 升至 4.82（+27.8%），SGLang 平均吞吐高 23.3%。"
+    },
+    {
+      "type": "img",
+      "file": "fig_tau.svg"
+    },
+    {
+      "i": 3,
+      "type": "FIGCAPTION",
+      "en": "Figure 1: Mean acceptance length across seven math, code, and chat benchmarks. DSpine leads all compared parallel drafters on Qwen3-8B and Qwen3-4B at temperatures 0 and 1; the annotations report its margin over the strongest baseline in each setting.",
+      "zh": "图 1　七项基准的平均接受长度。DSpine 在 Qwen3-8B、4B 和温度 0、1 下均领先，标注为相对各设置最强基线的增幅。"
+    },
+    {
+      "i": 4,
+      "type": "H2",
+      "en": "1 Introduction",
+      "zh": "1　引言"
+    },
+    {
+      "i": 5,
+      "type": "P",
+      "en": "Autoregressive decoding is a major source of latency in large language models. Speculative decoding accelerates it without changing the target model: a lightweight drafter proposes multiple candidates, and the target model verifies them in a single forward pass (Leviathan et al., 2023). Its speedup depends on how many candidates are accepted per round and how cheaply they are drafted. Autoregressive drafters such as EAGLE-3 reuse target-model features to improve predictions but still require one sequential drafting step per draft position (Li et al., 2025). Inspired by diffusion language modeling, DFlash instead predicts a masked block in parallel within one forward pass conditioned on target context features, so a longer draft adds no sequential drafting steps (Chen et al., 2026).",
+      "zh": "自回归解码是大模型延迟的主要来源。投机解码保持目标模型不变，让轻量模型提出多个候选，再一次前向验证。加速取决于每轮接受数量与起草成本。EAGLE-3 等复用目标特征，仍需逐位置串行生成。受扩散语言模型启发，DFlash 以目标上下文特征为条件，一次并行预测掩码块，增加长度无需增加串行步骤。"
+    },
+    {
+      "i": 6,
+      "type": "P",
+      "en": "This shift also changes how token dependencies are established. Autoregressive drafting conditions each successor on its already selected predecessors, whereas positions in a parallel draft must form predictions before their predecessors commit to tokens, so individually plausible candidates can be inconsistent when combined. Because the target accepts candidates in prefix order, a single inconsistency truncates the rest of the round’s draft, leaving much of the cheaply drafted block unaccepted. Reducing drafting cost must therefore go hand in hand with establishing effective predecessor conditioning inside parallel computation.",
+      "zh": "这也改变了词元依赖的建立方式。自回归起草使用已选前驱，并行预测时前驱尚未确定，因此单独合理的词元可能组合冲突。目标模型按前缀接收，一处冲突就截断后续候选，浪费已计算的块。降低成本的同时必须在并行计算中建立前驱条件。"
+    },
+    {
+      "i": 7,
+      "type": "P",
+      "en": "Recent work improves token consistency in parallel drafts through lightweight conditioning modules. Inside the draft backbone, DFlash2 mixes adjacent positions through local convolutions, but these blend neighboring hidden states without separating the predecessor’s predictive information from the rest of its state (DFlash2 Team, 2026). Domino, DSpark, and DFlash2’s path selector instead condition on the predecessor after the backbone to adjust token distributions or candidate selection (Huang et al., 2026; Cheng et al., 2026; DFlash2 Team, 2026). Conditional decoding in these methods is thus left to a lightweight module after the backbone, which limits the flow of predecessor information to successors. Moreover, the predecessor information these modules pass is confined to the final-layer vocabulary space, so it can neither be combined with in-layer features nor exploit the rich intermediate features formed across the backbone.",
+      "zh": "近期工作采用轻量条件模块。DFlash2 的局部卷积混合相邻隐藏状态，未单独提取前驱的预测信息。Domino、DSpark 和 DFlash2 路径选择器在主干结束后调整分布或候选，前驱信息流受限。信息又局限于末层词表空间，无法充分结合层内特征及丰富的中间表示。"
+    },
+    {
+      "i": 8,
+      "type": "P",
+      "en": "Our empirical study yields two key insights. (1) Earlier positions form predictions at shallower depth: layer-wise readouts already recover substantial token-predictive information at early positions in shallow layers (Figure 2(a)), so the prefix could condition successors whose computation is still in progress. (2) Successor prediction depends on both the content of the adjacent predecessor and when it enters the network: even with correct earlier context, replacing only the adjacent predecessor with its draft prediction sharply lowers successor accuracy, and injecting the same correct predecessor features earlier clearly improves it (Figure 2(c)).",
+      "zh": "实验有两点发现。首先，浅层已能从靠前位置读出较多预测信息，后继仍在计算时前缀就可提供条件（图 2a）。其次，后继精度受紧邻前驱的内容与进入时机共同影响。即使早期历史正确，仅将相邻前驱换为草稿预测也会大幅降低精度，提前注入同样的正确特征可明显改善精度（图 2c）。"
+    },
+    {
+      "i": 9,
+      "type": "P",
+      "en": "Guided by these insights, we propose DSpine, a drafter with causal conditioning injection throughout the backbone. At every layer, a gated adjacent injection module writes each predecessor’s predicted feature into its successor, so that the causal conditioning chain unfolds over network depth while all positions update in parallel. We further build a unified transfer space from the output embeddings of the target model, which unifies layer-wise injection with the information transfer in predecessor-conditioned decoding. We also design layer-wise output-embedding supervision that aligns the predicted features with this space, promoting their formation in shallow layers and reducing their discrepancy from token embeddings. Finally, we introduce a transition cache that precomputes the scores of all adjacent candidate pairs in parallel, turning sequential conditional decoding into parallel computation. Our contributions are:",
+      "zh": "DSpine 在整个主干逐层注入门控前驱特征，各位置保持并行，条件链沿深度展开。目标输出嵌入构成统一传递空间，逐层监督促进浅层预测形成，缩小其与词元嵌入的差距。转移缓存并行预计算相邻候选对的得分，减少串行计算。主要贡献如下。"
+    },
+    {
+      "i": 10,
+      "type": "P",
+      "en": "We identify recoverable shallow prefix predictions and the effect of predecessor-conditioning timing, motivating dependency formation across network depth.",
+      "zh": "发现浅层前缀中可读出的预测及条件时机效应，为沿深度建立依赖提供依据。"
+    },
+    {
+      "i": 11,
+      "type": "P",
+      "en": "We propose DSpine, which injects causal conditioning throughout the backbone and links it to predecessor-conditioned decoding through a unified output-embedding space with layer-wise supervision.",
+      "zh": "提出贯穿主干的因果注入，通过逐层监督和统一输出嵌入空间与前驱条件解码衔接。"
+    },
+    {
+      "i": 12,
+      "type": "P",
+      "en": "We demonstrate that DSpine surpasses baselines trained on the same data in both acceptance length and SGLang throughput: on Qwen3-8B, it raises the mean acceptance length from 3.77 for DFlash to 4.82 (Figure 1), and its SGLang throughput exceeds that of DFlash by 23.3%.",
+      "zh": "相同训练数据下，DSpine 的接受长度和 SGLang 吞吐均优于基线。Qwen3-8B 平均接受长度由 3.77 提升至 4.82（图 1），吞吐高 23.3%。"
+    },
+    {
+      "i": 13,
+      "type": "H2",
+      "en": "2 Preliminaries",
+      "zh": "2　预备知识"
+    },
+    {
+      "i": 14,
+      "type": "H3",
+      "en": "2.1 Speculative Decoding",
+      "zh": "2.1　投机解码"
+    },
+    {
+      "i": 15,
+      "type": "P",
+      "en": "Given a confirmed context «0», a drafter proposes «1» candidates «2», which the target model verifies in one forward pass (Leviathan et al., 2023). Let «3» be the actual proposal distribution given this context and preceding candidates; both it and the target distribution «4» include their respective sampling transformations. Conditional on acceptance of all preceding candidates, candidate «5» is accepted with probability",
+      "zh": "给定已确认上下文，草稿模型提出 M 个候选，目标一次前向验证。q 表示给定上下文与先前候选的实际提议分布，和目标分布 p 一样包含相应采样变换。若前面全部获接受，第 t 个候选的接受概率为"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«6» (1)"
+      ]
+    },
+    {
+      "i": 16,
+      "type": "P",
+      "en": "At the first rejection, the remaining draft is discarded and a replacement is sampled from the corrected distribution (Equation 11); if all candidates pass, the target supplies an additional token. Greedy decoding accepts candidates matching the target’s choice under the same prefix.",
+      "zh": "首次拒绝时舍弃剩余草稿，从修正分布补采（式 11）。若全部通过，目标额外生成一个词元。贪心模式只接受与目标在相同前缀下选择一致的词元。"
+    },
+    {
+      "i": 17,
+      "type": "P",
+      "en": "The average acceptance length «7» is the number of tokens advanced per round, where «8» counts consecutively accepted draft tokens and the extra one is the correction or additional target token. For a fixed runtime configuration, ignoring prefill and termination costs, the average time per output token (TPOT) is approximately",
+      "zh": "平均接受长度 τ 等于连续接受的草稿数期望加一，额外一项来自修正或附加词元。固定运行配置，忽略预填充和结束开销，每输出词元平均耗时近似为"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«9» (2)"
+      ]
+    },
+    {
+      "i": 18,
+      "type": "P",
+      "en": "where «10» and «11» are mean per-round costs, including sampling and cache management. Later candidates contribute only when the preceding prefix is accepted, and acceptance gains must compensate for added drafting cost.",
+      "zh": "两项时间分别为每轮起草与验证的平均开销，含采样与缓存管理。后续位置只有在前缀通过时才有贡献，接受收益需覆盖新增成本。"
+    },
+    {
+      "i": 19,
+      "type": "H3",
+      "en": "2.2 Parallel Drafting",
+      "zh": "2.2　并行起草"
+    },
+    {
+      "i": 20,
+      "type": "P",
+      "en": "DFlash-style parallel drafters process a block of «12» positions, the known anchor «13» followed by «14» masked candidate positions (Chen et al., 2026; Zhang et al., 2026). In DFlash, fused target-model features over «15» supply K/V at every layer. The backbone updates all positions in one pass with bidirectional block attention, and the LM head shared with the target produces candidate distributions.",
+      "zh": "DFlash 类模型处理 M+1 个位置，包含已知锚点和 M 个掩码位。此前上下文的融合目标特征为各层提供 K/V，通过块内双向注意力一次并行更新所有位置，共享目标语言模型头输出候选分布。"
+    },
+    {
+      "i": 21,
+      "type": "P",
+      "en": "An autoregressive drafter generates each token conditioned on the predecessors it has drafted, whereas a DFlash-style drafter predicts every position from the confirmed context alone, so the block proposal factorizes over positions:",
+      "zh": "自回归草稿依据已生成的前驱预测。DFlash 类模型各位置只依据已确认上下文，因此块提议分布可逐位置分解。"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«16» (3)"
+      ]
+    },
+    {
+      "i": 22,
+      "type": "P",
+      "en": "Each position thus marginalizes over its possible predecessors instead of conditioning on the one actually drafted, and individually likely tokens can form inconsistent combinations. Because verification accepts candidates in prefix order, such inconsistencies cut the accepted prefix, and acceptance decays rapidly at later positions (Cheng et al., 2026).",
+      "zh": "各位置对可能的前驱取边缘分布，未利用实际选出的前驱，单独概率高的词元可能组合冲突。按序验证使冲突截断前缀，后部接受率迅速下降。"
+    },
+    {
+      "i": 23,
+      "type": "H2",
+      "en": "3 When and How Prefix Predictions Condition Parallel Drafting",
+      "zh": "3　前缀预测何时、如何影响并行起草"
+    },
+    {
+      "i": 24,
+      "type": "P",
+      "en": "This section asks whether evolving prefix predictions can condition successor computation in parallel drafting. We first examine when predictive information becomes recoverable and when reliable prefix conditions are most useful, then turn to the immediate predecessor: its contribution beyond earlier history and the timing of its use. We use the frozen official Qwen3-8B-DFlash-b16 with greedy Qwen3-8B continuations as the correct tokens; datasets, metrics, and full results are in Appendix B.",
+      "zh": "我们研究形成中的前缀预测能否影响并行后继计算，先看可读出时间及可靠条件的最佳介入时机，再考察紧邻前驱超出早期历史的贡献。实验冻结官方 Qwen3-8B-DFlash-b16，以 Qwen3-8B 贪心续写为正确词元。数据、指标与完整结果见附录 B。"
+    },
+    {
+      "type": "img",
+      "file": "figure1.svg"
+    },
+    {
+      "i": 25,
+      "type": "FIGCAPTION",
+      "en": "Figure 2: (a) Readout accuracy of each layer, grouped by block position. (b) Gain in consecutive correct tokens when the drafted prefix is replaced by the correct prefix at the filled (orange) layers; top: from one layer onward; bottom: at two layers, moving the earlier one. (c) Gain in successor accuracy when, at the specified layers, the adjacent predecessor’s features come from the correct token rather than its draft prediction (L1–L5: all layers); line color marks whether the history before the predecessor is correct (orange) or drafted (blue).",
+      "zh": "图 2　(a) 各层分位置组的读出准确率。(b) 在橙色层改用正确前缀后连续正确数的增幅，上图持续替换，下图固定两层并移动较早一层。(c) 指定层以前驱正确特征替换预测后的后继精度增益。L1–L5 表示全部层，橙色和蓝色分别表示更早历史正确或来自草稿。"
+    },
+    {
+      "i": 26,
+      "type": "H3",
+      "en": "3.1 Early Predictive Cues and the Timing of Conditioning",
+      "zh": "3.1　早期预测线索与条件介入时机"
+    },
+    {
+      "i": 27,
+      "type": "P",
+      "en": "To examine when predictive information emerges, we read out predictions from each layer. Intermediate DFlash states lie outside the input space of the target LM head and cannot be decoded directly, so for each layer we fit, on separate data, an equal-capacity lightweight low-rank projection that maps its frozen states into the space decoded by the frozen LM head. At the same shallow depth, early positions are read out much more accurately than distant ones, while all position groups improve with depth (Figure 2(a)). Although positions update in parallel, predictive information is not equally available: prefixes already carry recoverable cues while successor predictions are still forming, so prefixes could condition successor computation before selecting their own tokens.",
+      "zh": "DFlash 中间状态不能直接由目标输出头解码。我们在独立数据上为每层拟合同容量的低秩投影，将冻结的隐藏状态映入冻结输出头的输入空间。同一浅层，前部位置读出精度远高于远端，各组都随深度改善（图 2a）。即使并行更新，前缀也会在后继预测成形前提供线索。"
+    },
+    {
+      "i": 28,
+      "type": "P",
+      "en": "We next examine when more accurate prefix conditions are most useful. With a correct token as the anchor, we fill the preceding prefix with draft predictions or correct tokens, which the target model encodes for DFlash’s existing context pathway. Sustained access to correct-prefix features from an early layer yields a 6.7% relative gain in consecutive correct tokens over the all-draft-prefix baseline, and delaying it reduces the gain (Figure 2(b), sustained conditioning).",
+      "zh": "以正确词元为锚点，用预测或正确词元构造前缀，由目标编码后送入 DFlash 原有上下文通路。自浅层持续引入正确前缀，相对全草稿基线，连续正确数提高 6.7%，延迟引入则收益下降（图 2b）。"
+    },
+    {
+      "i": 29,
+      "type": "P",
+      "en": "Earlier access, however, also means that more layers receive correct features. To isolate timing, we fix the total number of injection layers and vary only their placement: earlier injection raises the relative gain from 1.2% to 4.3% (Figure 2(b), timing control). Thus, even at a fixed number of uses, earlier access to reliable conditions improves successor prediction: a reliable prefix is valuable not only for more accurate content but also for timely use as successor representations form.",
+      "zh": "提前介入也增加了使用正确特征的层数。固定注入层数、仅改变位置后，提前注入使相对改善从 1.2% 升至 4.3%。可见在后继表示形成时及时引入条件具有独立价值。"
+    },
+    {
+      "i": 30,
+      "type": "H3",
+      "en": "3.2 Adjacent Predecessors Shape Successor Predictions",
+      "zh": "3.2　紧邻前驱如何塑造后继预测"
+    },
+    {
+      "i": 31,
+      "type": "P",
+      "en": "We next examine how the immediate predecessor affects successor prediction. Keeping the target-encoded earlier history correct, we use the predecessor as the anchor of a new draft block: replacing only the correct predecessor with its draft prediction lowers successor accuracy by 31.8 percentage points on average over three block positions (L1–L5 in Figure 2(c)). Correct earlier history thus does not fully compensate for an inaccurate predecessor: the adjacent token supplies additional predictive cues for its successor.",
+      "zh": "固定正确的早期历史，用紧邻前驱作为新块锚点。仅将正确前驱换为草稿预测，三个位置的后继精度平均下降 31.8 个百分点（图 2c）。更早的正确历史无法完全补偿相邻词元提供的线索。"
+    },
+    {
+      "i": 32,
+      "type": "P",
+      "en": "The predecessor’s effect also depends on when it enters successor computation. Keeping the draft-predicted anchor, we replace its K/V at selected layers with the same-layer K/V cached from a forward pass with the correct predecessor. With correct earlier history, the same number of injection layers, and the same predecessor K/V at the final layer, earlier injection improves successor accuracy over later injection by 14.8 points on average (Figure 2(c)), indicating that adjacent conditions affect how successor representations form.",
+      "zh": "保留预测锚点，在指定层换入正确前驱前向时缓存的同层 K/V。早期历史正确、注入层数和末层前驱 K/V 相同时，提前注入平均提高后继精度 14.8 个百分点（图 2c），表明条件影响后继表示的形成过程。"
+    },
+    {
+      "i": 33,
+      "type": "P",
+      "en": "These two observations are complementary: shallow prefix states already carry recoverable predictive cues, and accurate predecessor features help successors more when supplied earlier. Motivated by this, we explore transmitting predecessor prediction features to successors from shallow layers, letting token dependencies build up progressively through network depth (Section 4).",
+      "zh": "浅层前缀已有预测线索，准确前驱越早到达越有效。我们据此从浅层开始向后继传递前驱预测，让词元依赖沿深度逐步形成（第 4 节）。"
+    },
+    {
+      "i": 34,
+      "type": "H2",
+      "en": "4 DSpine: Adjacent Causal Injection and Output-Embedding Supervision",
+      "zh": "4　DSpine 的相邻因果注入与输出嵌入监督"
+    },
+    {
+      "i": 35,
+      "type": "P",
+      "en": "In parallel drafting, every position predicts before its predecessors commit to tokens, so a successor cannot know which token its predecessor will take (Section 2.2). DSpine gives each successor what its immediate predecessor is predicting. The observations in Section 3 determine where this information comes from and when it arrives: from the adjacent predecessor, which supplies cues that earlier history cannot replace, and from the first layer on, since shallow prefix states already carry recoverable cues and accurate predecessor features help more when supplied earlier.",
+      "zh": "并行起草时，各位置无法提前知道前驱最终会选哪个词元（第 2.2 节）。DSpine 从第一层就传递紧邻前驱正在预测的内容，利用早期历史无法取代的相邻信息和浅层可读出的预测。"
+    },
+    {
+      "i": 36,
+      "type": "P",
+      "en": "Figure 3(a) outlines the resulting forward pass. After every Transformer layer, each position receives the feature its predecessor currently predicts, and a gate decides how much of it to absorb; all positions still update in parallel within a single forward pass. After the final layer, each position proposes its top-«17» candidates, and tokens are selected from left to right: once a predecessor’s token is selected, it is written into its successor through the same injection, which yields the successor’s final scores. We describe what is passed (Section 4.1), how it is passed inside the backbone (Section 4.2), how the same pathway completes decoding (Section 4.3), and how the passed features are supervised and the drafter is trained (Sections 4.4 and 4.5).",
+      "zh": "如图 3a，每个 Transformer 层后，各位置接收前驱预测，由门控决定吸收量，整个块一次并行前向。末层提出各位置的前 K 个候选，再从左向右选择。前驱一经确定，便用相同通路写入后继并重算得分。下文说明传递内容、注入方式、解码、监督与训练。"
+    },
+    {
+      "type": "img",
+      "file": "overview_small.png"
+    },
+    {
+      "i": 37,
+      "type": "FIGCAPTION",
+      "en": "Figure 3: Overview of DSpine. (a) Injection passes predecessor features to successors at every layer (green); after the final layer, transition-cached decoding selects each token conditioned on its selected predecessor (orange). (b) One injection layer: predecessor and successor features jointly gate how much of the predecessor’s message enters the successor’s residual stream; training adds cosine alignment to «18» and, with probability «19», substitutes «20» for the predecessor feature.",
+      "zh": "图 3　(a) 绿色为逐层传递，橙色为利用转移缓存按已选前驱解码。(b) 前驱和后继特征共同控制残差写入量。训练时引入与 C 的余弦对齐，并以概率 p 将前驱换成正确嵌入。"
+    },
+    {
+      "i": 38,
+      "type": "H3",
+      "en": "4.1 Unified Transfer Space",
+      "zh": "4.1　统一传递空间"
+    },
+    {
+      "i": 39,
+      "type": "P",
+      "en": "Existing parallel drafters pass predecessor information to a successor in two ways: inside the backbone, as hidden states mixed across positions by attention or similar operations; after the backbone, as the selected predecessor token fed to an additional module. The former mixes the predecessor’s prediction with the context it has gathered, leaving the successor to infer which token the predecessor favors; the latter provides a decided token but only after all layers have been computed. DSpine passes the predecessor’s prediction itself from the first layer on, expressed in a space where vectors name tokens.",
+      "zh": "既有方法在主干内以注意力等操作混合隐藏状态，或在主干后把选定词元送入附加模块。前者混合预测与上下文，后继需推断前驱偏好，后者要等待全部层算完。DSpine 从第一层就传递预测本身，使用向量可指代具体词元的空间。"
+    },
+    {
+      "i": 40,
+      "type": "P",
+      "en": "The target LM head scores token «21» as «22», so its output embeddings naturally encode which token a state predicts. We build the unified transfer space from them: we «23»-normalize the rows of the LM head, apply PCA whitening, keep «24» principal directions, and normalize each row again to obtain a fixed embedding table «25» (Appendix A); whitening removes the component shared by all tokens, so that directions in «26» distinguish tokens. Two kinds of information enter this space. A predecessor whose token is still undetermined contributes a predicted feature: each layer projects its pre-injection state «27», the output of the «28»-th Transformer layer, to «29» without intermediate vocabulary decoding, where «30» is a layer-specific learned projection to «31» dimensions and «32» denotes «33» normalization. A known token «34», namely the anchor or a decoded predecessor, enters directly as its embedding «35». Because both take the same form, a single pathway can carry either a prediction or a decided token: DSpine passes predicted features inside the backbone and decoded tokens in predecessor-conditioned decoding.",
+      "zh": "目标输出头以输出嵌入与隐藏状态的内积打分。将输出头逐行做 L2 归一化，经 PCA 白化保留 r 个主方向，再归一化得到固定表 C（附录 A）。白化移除公共成分，使方向可区分词元。未决前驱用逐层学习的投影 R 将注入前状态降至 r 维，归一化后乘 √r，无需中间词表解码。已知锚点或前驱 x 直接使用 √r Cₓ。同一通路因此能在主干内传预测，在条件解码时传已选词元。"
+    },
+    {
+      "i": 41,
+      "type": "H3",
+      "en": "4.2 Adjacent Causal Injection",
+      "zh": "4.2　相邻因果注入"
+    },
+    {
+      "i": 42,
+      "type": "P",
+      "en": "After the «36»-th Transformer layer, position «37» receives a message from its immediate predecessor only. Shallow predecessor features are still forming and vary in reliability, so the successor gates how much of the message to absorb: the receiver feature «38» and the predecessor feature «39» jointly determine the gate, while the predecessor feature is projected into a message that is gated and written back to the residual stream:",
+      "zh": "每个 Transformer 层后，位置 t 仅接收紧邻前驱的消息。浅层预测可靠性不一，因此接收方与前驱特征共同确定门控，前驱特征经投影、门控后写入残差流。"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«40» «41» (4)",
+        "«42» «43»",
+        "«44» «45» (5)"
+      ]
+    },
+    {
+      "i": 43,
+      "type": "P",
+      "en": "Here «46» is the sigmoid function; «47», «48», «49», and «50» are shared across layers, and each layer has its own write matrix «51». All messages use pre-update features, so injection within a layer runs in parallel across positions; the anchor remains unchanged.",
+      "zh": "σ 为 sigmoid 函数。A、Gq、Gp 和偏置跨层共享，每层有独立写入矩阵 W。所有消息使用更新前特征，可在层内并行计算。锚点保持不变。"
+    },
+    {
+      "i": 44,
+      "type": "H4",
+      "en": "Block-causal attention.",
+      "zh": "块内因果注意力"
+    },
+    {
+      "i": 45,
+      "type": "P",
+      "en": "Unlike DFlash and other parallel drafters with bidirectional block attention, DSpine uses block-causal attention in all «52» backbone layers: position «53» attends only to target-context K/V and block positions «54». Attention and injection thus share the predecessor-to-successor direction, and the correct information injected into a position during training cannot flow back to earlier positions (Section 4.5). Drafting remains a single, block-parallel forward pass.",
+      "zh": "DSpine 各层均限制位置 t 只能访问目标上下文 K/V 和块内位置 0 至 t。注意力与注入同向，训练时注入的正确答案不能回流到早期位置（第 4.5 节），起草仍为一次块并行前向。"
+    },
+    {
+      "i": 46,
+      "type": "H4",
+      "en": "Propagation through depth.",
+      "zh": "沿深度传播"
+    },
+    {
+      "i": 47,
+      "type": "P",
+      "en": "Because earlier access to accurate predecessor features benefits successor prediction (Figure 2(c)), injection starts at the first layer and its effects propagate through depth: messages received at one layer enter the next layer’s computation, shaping the predicted features that successors send onward. For example, information that «55» receives from «56» at layer «57» can influence the message sent to «58» at layer «59» (Figure 3(a)). The causal conditioning chain thus unfolds over network depth while positions within each layer update in parallel; earlier context remains accessible through block-causal attention.",
+      "zh": "注入从第一层开始。每层接收的信息进入下一层计算，影响后继继续传递的预测。例如 t−1 在第 ℓ 层收到 t−2 的信息，可影响下一层发往 t 的消息（图 3a）。因果链沿深度展开，每层内各位置并行，较早上下文仍可经因果注意力访问。"
+    },
+    {
+      "i": 48,
+      "type": "H4",
+      "en": "Fused layer-wise injection.",
+      "zh": "逐层注入的算子融合"
+    },
+    {
+      "i": 49,
+      "type": "P",
+      "en": "Layer-wise injection consists of small normalization, projection, gating, and residual-write operations, which a direct implementation executes as many kernel launches with intermediate tensor traffic. We merge the three projections into one matrix multiplication and use two fused kernels, one for the gated message and one for the residual write together with the next layer’s input normalization, all executed within the draft backbone’s CUDA graph.",
+      "zh": "归一化、投影、门控和残差写入若分别执行会产生大量内核启动及中间读写。我们将三个投影合并为一次矩阵乘法，用两个融合内核分别计算门控消息和残差写入与下一层输入归一化，全部置于主干 CUDA 图内。"
+    },
+    {
+      "i": 50,
+      "type": "H3",
+      "en": "4.3 Predecessor-Conditioned Decoding",
+      "zh": "4.3　前驱条件解码"
+    },
+    {
+      "type": "img",
+      "file": "transition_cache.png"
+    },
+    {
+      "i": 51,
+      "type": "FIGCAPTION",
+      "en": "Figure 4: Transition cache. (a) Serial conditional scoring. (b) Parallel transition precomputation followed by sequential selection; greedy implementation shown.",
+      "zh": "图 4　转移缓存。(a) 串行条件打分。(b) 并行预计算转移后顺序选择，图示为贪心实现。"
+    },
+    {
+      "i": 52,
+      "type": "P",
+      "en": "Predecessor-conditioned decoding conditions each position on the token actually decoded at its predecessor, rather than on its predicted feature, and it needs no new module. The final-layer output «60» first passes through the final RMSNorm and shared LM head to determine each position’s initial top-«61» candidates. A decoded predecessor is a known token, so it enters the unified transfer space directly and passes through the same final-layer injection: for a token «62» at position «63», we replace the predicted feature «64» with «65», changing both gate and message, and redo the final-layer write (Equation 5) from the cached pre-injection state «66». We denote the output by «67» and call this step last-write refinement; the shared LM head maps it to conditional scores «68» over the initial candidates.",
+      "zh": "这里以实际选出的前驱为条件，无需新增模块。末层输出经 RMSNorm 与共享输出头得到初始前 K 个候选。将前驱 s 的预测特征换成 √r Cₛ，更新门控与消息，从缓存的注入前状态重做末层写入（式 5）。称此为末次写入精修，所得特征经共享输出头映为各初始候选的条件得分。"
+    },
+    {
+      "i": 53,
+      "type": "H4",
+      "en": "Transition-cached decoding.",
+      "zh": "转移缓存解码"
+    },
+    {
+      "i": 54,
+      "type": "P",
+      "en": "Because each position’s scores depend on the predecessor’s choice, computing them directly proceeds sequentially across positions. The transition cache removes this sequential computation: once the backbone has fixed each position’s pre-injection state «69» and top-«70» candidate set «71», last-write refinement depends only on the predecessor’s token, so before selection we compute the refined final-layer features for all predecessor candidates in parallel and score the successor candidates, organized as «72» (Figure 4). Enumerating all «73» pairs per transition trades additional scoring work for a shorter sequential dependency chain; in practice, «74» suffices at a small additional cost (Section 5.4). Selection then proceeds through the cache from the first position, without any sequential matrix operations.",
+      "zh": "直接打分依赖前驱选择，只能按位置串行。主干确定各位置的注入前状态和候选集后，精修仅依赖前驱词元。选择前并行计算所有前驱候选对应的精修特征和后继得分，组织为相邻位置间的 K×K 转移矩阵（图 4）。枚举候选对增加打分量，却缩短串行链。实践中 K=16 已足够（第 5.4 节）。随后从首位置顺序查表，无串行矩阵运算。"
+    },
+    {
+      "i": 55,
+      "type": "H3",
+      "en": "4.4 Layer-Wise Output-Embedding Supervision",
+      "zh": "4.4　逐层输出嵌入监督"
+    },
+    {
+      "i": 56,
+      "type": "P",
+      "en": "The predicted features that injection passes serve two roles, and the final-layer loss shapes them only indirectly through later computation. First, they condition successors from the first layer on, yet in shallow layers they carry recoverable cues but are still forming (Figure 2(a)). Second, the injection receives predicted features inside the backbone but token embeddings in predecessor-conditioned decoding, so the two should lie close in the unified transfer space. DSpine therefore aligns the predicted features at every layer directly with the correct token’s embedding, promoting their formation in shallow layers and narrowing their gap to the token embeddings used in predecessor-conditioned decoding.",
+      "zh": "预测特征从首层起影响后继，浅层线索却仍在形成。主干内传预测特征，解码时传词元嵌入，二者应在统一空间内接近。末层损失只能间接塑造这些特征，因此逐层与正确词元嵌入直接对齐，以促进浅层预测形成并缩小表示差异。"
+    },
+    {
+      "i": 57,
+      "type": "H4",
+      "en": "Directional alignment.",
+      "zh": "方向对齐"
+    },
+    {
+      "i": 58,
+      "type": "P",
+      "en": "With the projection «75» used for injection, we read «76» from post-injection states and align it with the correct token’s embedding «77»:",
+      "zh": "用注入投影 f 从注入后的状态读出特征，与正确词元的嵌入对齐。"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«78» (6)"
+      ]
+    },
+    {
+      "i": 59,
+      "type": "P",
+      "en": "where «79» is the decay weight for block position «80». Because the readout follows injection, this loss trains both the formation of each feature and the successor’s use of the received message; it constrains only the direction of a low-dimensional projection, leaving the full hidden state free for contextual computation.",
+      "zh": "权重 wᵢ 随块内位置按指数衰减。读出在注入后，可同时训练预测特征形成和后继使用消息的能力。损失只约束低维投影方向，完整隐藏状态仍可用于上下文计算。"
+    },
+    {
+      "i": 60,
+      "type": "H3",
+      "en": "4.5 Training",
+      "zh": "4.5　训练"
+    },
+    {
+      "i": 61,
+      "type": "P",
+      "en": "We sample draft blocks from training sequences and train the drafter with the target model, shared input embeddings, and LM head frozen. Training supervises two outputs. The first is the ordinary final-layer output, which predicts over the full vocabulary and determines the top-«81» candidates. The second is the output of last-write refinement: as at inference, it replaces the predicted predecessor feature with a token embedding and redoes the final-layer write, except that the correct predecessor token is used, and predicts only over those candidates. Both receive the same loss below, jointly training candidate generation and predecessor-conditioned decoding.",
+      "zh": "从序列采样草稿块，冻结目标模型、共享输入嵌入和输出头。第一路监督末层全词表预测及前 K 个候选。第二路监督末次写入精修，以正确前驱嵌入重算末层写入，只在候选集内预测。两路共用以下损失，联合训练候选生成与条件解码。"
+    },
+    {
+      "i": 62,
+      "type": "P",
+      "en": "Let «82» and «83» denote the draft and target distributions at position «84» under the correct prefix. Following the loss design of DSpark (Cheng et al., 2026), the loss is a weighted mix of token cross-entropy and probability «85» distance:",
+      "zh": "qᵢ、pᵢ 分别表示正确前缀下草稿和目标的分布。沿用 DSpark 的设计，加权混合词元交叉熵与概率 L1 距离。"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«86» (7)"
+      ]
+    },
+    {
+      "i": 63,
+      "type": "P",
+      "en": "where «87» is the mixing weight. The output of last-write refinement is also included in «88», except that its distributions are restricted to the top-«89» candidates, with the target renormalized to that set.",
+      "zh": "α 为混合权重。精修输出同样计入分布损失，但仅考虑前 K 个候选，目标分布在该集合上重新归一化。"
+    },
+    {
+      "i": 64,
+      "type": "P",
+      "en": "Early in training, predicted features carry little reliable information, which gives the injection little to learn from. We therefore replace shallow-layer predecessor features with correct-token embeddings with some probability, keeping receiver features model-derived (Bengio et al., 2015), and gradually phase this replacement out; the unified transfer space makes this substitution direct. Last-write refinement always uses correct predecessors. The overall training objective weights layer-wise supervision by «90» (coefficients and schedules in Appendix A):",
+      "zh": "训练初期预测不可靠，以一定概率将浅层前驱特征换成正确嵌入，保留模型生成的接收特征，随后逐渐取消替换。统一空间使替换可直接进行。末次写入精修始终使用正确前驱。逐层监督权重为 λ，系数与调度见附录 A。"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«91» (8)"
+      ]
+    },
+    {
+      "i": 65,
+      "type": "H2",
+      "en": "5 Experiments",
+      "zh": "5　实验"
+    },
+    {
+      "i": 66,
+      "type": "H3",
+      "en": "5.1 Experimental Setup",
+      "zh": "5.1　实验设置"
+    },
+    {
+      "i": 67,
+      "type": "H4",
+      "en": "Models and evaluations.",
+      "zh": "模型与评估"
+    },
+    {
+      "i": 68,
+      "type": "P",
+      "en": "We conduct experiments on Qwen3-4B and Qwen3-8B (Yang et al., 2025) with thinking mode disabled, covering three task categories: Math: GSM8K (Cobbe et al., 2021) and MATH-500 (Lightman et al., 2023); Code: HumanEval (Chen et al., 2021), MBPP (Austin et al., 2021), and LiveCodeBench (LCB) (Jain et al., 2024); Chat: MT-Bench (Zheng et al., 2023a) and Arena-Hard (Li et al., 2024a). On all seven benchmarks, we measure the average acceptance length «92» (Section 2.1) in SGLang (Zheng et al., 2023b) at temperatures 0 and 1; serving throughput is measured on GSM8K, MATH-500, HumanEval, and MBPP at temperature 0 and concurrency 2–32, with the same fixed verification budget for all methods (Appendix C).",
+      "zh": "Qwen3-4B、8B 均关闭思考模式。数学任务用 GSM8K、MATH-500，代码用 HumanEval、MBPP、LiveCodeBench，对话用 MT-Bench、Arena-Hard。在 SGLang 中对七项基准测温度 0 和 1 下的平均接受长度 τ。另在两项数学和前两项代码任务测温度 0、并发 2–32 的吞吐，所有方法的验证预算相同（附录 C）。"
+    },
+    {
+      "i": 69,
+      "type": "H4",
+      "en": "Baselines.",
+      "zh": "基线"
+    },
+    {
+      "i": 70,
+      "type": "P",
+      "en": "We compare with four representative state-of-the-art parallel drafters: DFlash (Chen et al., 2026), Domino (Huang et al., 2026), DSpark (Cheng et al., 2026), and DFlash2 (DFlash2 Team, 2026). DFlash selects tokens independently across positions; the other three build on the DFlash backbone to model intra-block dependencies.",
+      "zh": "比较 DFlash、Domino、DSpark 和 DFlash2。DFlash 独立选词，其余三种在其主干上对块内依赖建模。"
+    },
+    {
+      "i": 71,
+      "type": "H4",
+      "en": "Implementation.",
+      "zh": "实现"
+    },
+    {
+      "i": 72,
+      "type": "P",
+      "en": "For each target model, all drafters are retrained on the same ShareGPT data, with responses regenerated by the target; backbones use five layers and a block size of 16 and are trained for six epochs with the same global batch size and learning-rate schedule (Appendix A).",
+      "zh": "对每个目标模型，均以相同 ShareGPT 数据重新训练各草稿模型，回答由目标重新生成。主干五层、块长 16、训练六轮，全局批量和学习率调度相同（附录 A）。"
+    },
+    {
+      "i": 73,
+      "type": "H3",
+      "en": "5.2 Main Results",
+      "zh": "5.2　主要结果"
+    },
+    {
+      "i": 74,
+      "type": "FIGCAPTION",
+      "en": "Table 1: Average acceptance length τ on Qwen3 models. Each cell gives temperature 0 / 1; bold marks the best result for each model and temperature, and underline marks the second best.",
+      "zh": "表 1　Qwen3 上的平均接受长度 τ。每格依次为温度 0 和 1。原表粗体为最优，下划线为次优。"
+    },
+    {
+      "type": "table",
+      "id": "S5.T1.2.1",
+      "cells": [
+        [
+          [
+            "Model",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Method",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Math",
+            2,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "Code",
+            3,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "Chat",
+            2,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "Overall",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "GSM8K",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "MATH-500",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "HumanEval",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "MBPP",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "LCB",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "MT-Bench",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "Arena-Hard",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "Avg.",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "4.25 / 3.96",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.23 / 3.86",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.92 / 3.59",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.93 / 3.56",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.53 / 2.99",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.27 / 2.97",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.30 / 2.80",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.77 / 3.39",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Domino",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "4.83 / 4.52",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.81 / 4.30",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.21 / 3.79",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.31 / 3.85",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.90 / 3.23",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.58 / 3.18",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.61 / 2.99",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.18 / 3.69",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Qwen3-8B",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "4.99 / 4.61",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.90 / 4.48",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.43 / 4.07",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.50 / 4.12",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.01 / 3.49",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.69 / 3.37",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.69 / 3.26",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.32 / 3.92",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash2",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "5.03 / 4.56",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.10 / 4.47",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.43 / 4.04",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.52 / 4.06",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.09 / 3.50",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.71 / 3.35",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.82 / 3.29",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.39 / 3.90",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpine (ours)",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "5.67 / 5.31",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5.49 / 5.05",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.94 / 4.63",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.98 / 4.61",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.46 / 3.91",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.11 / 3.79",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.12 / 3.62",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.82 / 4.42",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "4.16 / 3.98",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.14 / 3.82",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.77 / 3.62",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.92 / 3.65",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.42 / 2.99",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.29 / 3.16",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.26 / 2.89",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.71 / 3.44",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Domino",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "4.79 / 4.58",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.73 / 4.31",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.22 / 4.00",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.39 / 4.09",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.79 / 3.25",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.66 / 3.42",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.61 / 3.16",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.17 / 3.83",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Qwen3-4B",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "5.00 / 4.64",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.90 / 4.47",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.38 / 4.12",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.59 / 4.20",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.93 / 3.48",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.80 / 3.51",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.71 / 3.33",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.33 / 3.96",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash2",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "5.14 / 4.63",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5.15 / 4.51",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.59 / 4.10",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.72 / 4.20",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.10 / 3.50",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.90 / 3.51",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.91 / 3.44",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.50 / 3.98",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpine (ours)",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "5.53 / 5.22",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5.38 / 4.94",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.79 / 4.59",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5.04 / 4.67",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.29 / 3.79",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.19 / 3.84",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.02 / 3.64",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.75 / 4.38",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 75,
+      "type": "P",
+      "en": "As shown in Table 1, DSpine achieves the longest acceptance length on all benchmarks for both models at both temperatures. On Qwen3-8B, it raises the average «93» of DFlash from 3.77 to 4.82 and leads the strongest baseline by 10.0% with greedy decoding (DFlash2) and by 12.8% under sampling (DSpark); on Qwen3-4B, its lead over the strongest baseline, DFlash2, is 5.4% and 10.1%, respectively. Domino, DSpark, and DFlash2, which condition on predecessors after the backbone, already improve substantially over DFlash, while DSpine, which conditions on predecessors at every layer and again at token selection, extends the gain further, with a larger lead under sampling (see Appendix C for each method’s proposal policy at temperature one).",
+      "zh": "DSpine 在两种模型、两种温度及所有基准上均取得最长接受长度。Qwen3-8B 贪心均值从 DFlash 的 3.77 提升到 4.82，比最强基线 DFlash2 高 10.0%，采样时比 DSpark 高 12.8%。4B 上分别领先 DFlash2 5.4% 和 10.1%。主干后使用前驱条件的三种方法已明显改善 DFlash，逐层及选词时再次引入条件进一步扩大收益，采样时优势更大（附录 C）。"
+    },
+    {
+      "i": 76,
+      "type": "H3",
+      "en": "5.3 Serving Throughput",
+      "zh": "5.3　服务吞吐量"
+    },
+    {
+      "type": "img",
+      "file": "sglang_throughput.svg"
+    },
+    {
+      "i": 77,
+      "type": "FIGCAPTION",
+      "en": "Figure 5: Serving throughput gain over DFlash on SGLang, in thousands of tokens per second (temperature zero). The dashed zero line is DFlash; shading and the strip above each panel give the lead of DSpine over DFlash2, the strongest baseline.",
+      "zh": "图 5　SGLang 零温度吞吐增量，单位为千词元每秒。零线为 DFlash，阴影和上方条带表示相对最强基线 DFlash2 的优势。"
+    },
+    {
+      "i": 78,
+      "type": "P",
+      "en": "As shown in Figure 5, DSpine achieves the highest throughput at every task and concurrency level on both models: on Qwen3-8B it outperforms the strongest baseline, DFlash2, by 11.1% on average and reaches up to 4.0«94» speedup over autoregressive decoding (Table 8); on Qwen3-4B it leads DFlash2 by 6.5% on average. The gain in acceptance length thus carries over to serving, and the extra cost of layer-wise injection and transition-cached decoding (Section 5.4) does not offset it.",
+      "zh": "两种模型所有任务与并发下 DSpine 的吞吐均最高（图 5）。8B 上平均超过 DFlash2 11.1%，相对自回归最高达 4.0 倍（表 8）。4B 上平均领先 DFlash2 6.5%。逐层注入与缓存解码的新增成本未抵消接受长度收益。"
+    },
+    {
+      "i": 79,
+      "type": "H3",
+      "en": "5.4 Decoding Latency Breakdown",
+      "zh": "5.4　解码延迟分解"
+    },
+    {
+      "type": "img",
+      "file": "latency_breakdown.svg"
+    },
+    {
+      "i": 80,
+      "type": "FIGCAPTION",
+      "en": "Figure 6: Module-level breakdown of Qwen3-8B decoding time on SGLang.",
+      "zh": "图 6　SGLang 上 Qwen3-8B 各模块解码耗时。"
+    },
+    {
+      "i": 81,
+      "type": "P",
+      "en": "To examine where decoding time goes, we time each decoding round of Qwen3-8B in SGLang, split into a draft stage and a verification stage. As shown in Figure 6, verification takes 72–76% of round time and costs about the same for all methods. DSpine’s parallel injection adds at most 0.15 ms per round across all five layers, and its predecessor-conditioned decoding, which scores candidates and selects through the transition cache (Section 4.3), costs less than half as much as the post-backbone heads of DSpark and Domino. Overall, a DSpine round costs about as much as a DFlash2 round (7.14 vs. 7.19 ms), and because more tokens are accepted per round, DSpine spends 10.9% less decoding time per generated token than DFlash2.",
+      "zh": "将每轮拆分为起草与验证。验证占 72%–76%，各方法相近。五层并行注入每轮最多增加 0.15 毫秒。基于转移缓存的条件解码耗时不到 DSpark 和 Domino 主干后模块的一半。DSpine 与 DFlash2 每轮分别耗时 7.14 和 7.19 毫秒，前者每轮接受更多，故每生成词元解码时间减少 10.9%。"
+    },
+    {
+      "i": 82,
+      "type": "H3",
+      "en": "5.5 Ablation Study",
+      "zh": "5.5　消融研究"
+    },
+    {
+      "i": 83,
+      "type": "FIGCAPTION",
+      "en": "Table 2: Ablation of module",
+      "zh": "表 2　模块消融"
+    },
+    {
+      "type": "table",
+      "id": "S5.T3.fig1.1",
+      "cells": [
+        [
+          [
+            "Dataset",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Full",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "w/o last-write refinement",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "w/o refinement & injection",
+            1,
+            1,
+            1,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "MATH-500",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "5.49",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5.11",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.93",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "MBPP",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "4.98",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4.65",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4.54",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "MT-Bench",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "4.11",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3.82",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.67",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 84,
+      "type": "FIGCAPTION",
+      "en": "Table 3: Ablation of supervision loss",
+      "zh": "表 3　监督损失消融"
+    },
+    {
+      "type": "table",
+      "id": "S5.T3.fig2.1",
+      "cells": [
+        [
+          [
+            "Dataset",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "None (DFlash)",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Token CE",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Embedding cosine",
+            1,
+            1,
+            1,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "MATH-500",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "3.75",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.67",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.85",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "MBPP",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "3.48",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.40",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3.63",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "MT-Bench",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "2.91",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.84",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2.99",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 85,
+      "type": "H4",
+      "en": "Effect of each component.",
+      "zh": "各组件的作用"
+    },
+    {
+      "i": 86,
+      "type": "P",
+      "en": "We train each variant in Table 3 independently. Removing last-write refinement reduces «95» by 6.6–7.1%, and further removing parallel injection enlarges the drop to 8.8–10.7%. Both components improve acceptance length, and their contributions are complementary.",
+      "zh": "独立训练每个变体。移除末次写入精修使 τ 降低 6.6%–7.1%，再移除并行注入后降幅增至 8.8%–10.7%。两者作用互补。"
+    },
+    {
+      "i": 87,
+      "type": "H4",
+      "en": "Supervision target.",
+      "zh": "监督目标"
+    },
+    {
+      "i": 88,
+      "type": "P",
+      "en": "Table 3 compares intermediate-layer supervision: directional supervision toward compact output embeddings improves acceptance length, whereas per-layer full-vocabulary cross-entropy falls below the unsupervised baseline. This supports the design of Section 4.4, as forcing intermediate states to classify tokens may interfere with later layers’ contextual computation.",
+      "zh": "表 3 显示紧凑输出嵌入的方向监督提高接受长度，逐层全词表交叉熵却低于无中间监督的基线。强迫中间状态分类可能干扰后续上下文计算，与第 4.4 节的设计动机一致。"
+    },
+    {
+      "i": 89,
+      "type": "H2",
+      "en": "6 Related Work",
+      "zh": "6　相关工作"
+    },
+    {
+      "i": 90,
+      "type": "P",
+      "en": "Speculative decoding lets a lightweight drafter propose tokens that the target model verifies losslessly (Leviathan et al., 2023; Chen et al., 2023). Follow-ups mainly improve the drafter: Medusa predicts several positions with independent heads, Hydra makes these heads depend on drafted tokens (Cai et al., 2024; Ankner et al., 2024), the EAGLE series drafts autoregressively from target features (Li et al., 2024b; Li et al., 2024c; Li et al., 2025), and tree verification checks multiple continuations per round (Miao et al., 2024; Li et al., 2024c). Autoregressive drafting conditions each token on its predecessors but costs one sequential step per token.",
+      "zh": "投机解码让轻量模型提出词元，目标无损验证。Medusa 以独立头预测多个位置，Hydra 让各头依赖已起草词元，EAGLE 系列依据目标特征自回归起草，树验证每轮检查多条续写。自回归起草具备前驱条件，但每个词元需要一个串行步骤。"
+    },
+    {
+      "i": 91,
+      "type": "P",
+      "en": "Parallel decoding methods predict multiple positions at once (Stern et al., 2018; An et al., 2026; Liu et al., 2026; Christopher et al., 2025; Li et al., 2026; Chen et al., 2025). DFlash drafts a block in one pass of a lightweight block-diffusion model conditioned on target features (Chen et al., 2026); follow-ups add layer-wise target conditioning, position-weighted losses, or draft trees (Zhang et al., 2026; Wu et al., 2026; Ringel and Romano, 2026). Since positions predict before their predecessors commit, the resulting tokens can be inconsistent (Stern et al., 2018; Cheng et al., 2026). Most remedies restore this dependency after the backbone, through a causal correction branch (Domino), a sequential head (DSpark), or a path selector over top-«96» candidates (DFlash2) (Huang et al., 2026; Cheng et al., 2026; DFlash2 Team, 2026), as well as previous-token conditioning, block refinement, or adjacent-candidate scoring (Rheinboldt et al., 2026; Wang et al., 2026; Rusanovsky et al., 2026). Inside the backbone, DFlash2 adds causal two-tap convolutions, and DART and JetSpec use causal block attention (DFlash2 Team, 2026; Liu et al., 2026; Hu et al., 2026). DSpine also uses block-causal attention but additionally injects each predecessor’s predicted feature, supervised in a unified transfer space, into its successor at every layer; the same injection carries decoded tokens in predecessor-conditioned decoding.",
+      "zh": "DFlash 以目标特征为条件，一次轻量块扩散前向预测多个位置。后续工作引入逐层目标条件、位置加权损失或草稿树。为缓解前驱未决引起的冲突，Domino 使用因果校正分支，DSpark 使用顺序头，DFlash2 对前 K 候选做路径选择。另有前词元条件、块精修、相邻候选打分。主干内 DFlash2 加入两点因果卷积，DART 与 JetSpec 使用块内因果注意力。DSpine 还逐层注入统一空间监督的前驱预测，并通过相同通路传递已解码词元。"
+    },
+    {
+      "i": 92,
+      "type": "H2",
+      "en": "7 Conclusion",
+      "zh": "7　结论"
+    },
+    {
+      "i": 93,
+      "type": "P",
+      "en": "DSpine injects causal conditioning throughout the backbone, building intra-block token dependencies over network depth within a single parallel drafting pass. Gated adjacent injection passes predecessor features to successors at every layer, and a unified transfer space with layer-wise supervision links this injection to predecessor-conditioned decoding. A transition cache precomputes the scores of all adjacent candidate pairs in parallel, turning sequential conditional decoding into parallel computation. Across math, code, and chat tasks, DSpine improves acceptance length over representative parallel drafters and translates these gains into higher SGLang serving throughput. These results motivate further study of in-layer information transfer, including more flexible communication ranges and interactions in other parallel decoding architectures.",
+      "zh": "DSpine 在一次并行起草中沿深度建立块内依赖。门控相邻注入逐层传递前驱特征，统一空间与逐层监督连接条件解码。转移缓存并行预计算相邻候选对得分。数学、代码和对话任务的接受长度增益转化为更高的 SGLang 吞吐。未来可研究更灵活的层内通信范围及其他并行架构中的交互。"
+    },
+    {
+      "type": "refs"
+    },
+    {
+      "i": 94,
+      "type": "H2",
+      "en": "Appendix A Implementation Details of DSpine",
+      "zh": "附录 A　DSpine 实现细节"
+    },
+    {
+      "i": 95,
+      "type": "H4",
+      "en": "Architecture.",
+      "zh": "架构"
+    },
+    {
+      "i": 96,
+      "type": "P",
+      "en": "DSpine builds on the DFlash drafter for Qwen3-8B (Table 4): five Transformer layers with block-causal attention, target context features fused from five target layers and supplied as K/V to every layer, and the target’s input embedding and LM head shared and frozen. Injection adds about 33M parameters, roughly 3% of the backbone.",
+      "zh": "以 Qwen3-8B 的 DFlash 为基础（表 4），五层 Transformer 采用块内因果注意力，融合目标五层特征作为各层 K/V，冻结共享目标输入嵌入和输出头。注入约增加 3300 万参数，占主干约 3%。"
+    },
+    {
+      "i": 97,
+      "type": "H4",
+      "en": "Unified transfer space.",
+      "zh": "统一传递空间"
+    },
+    {
+      "i": 98,
+      "type": "P",
+      "en": "Let «97» be the «98»-normalized LM-head row of token «99» and «100» its mean over the vocabulary, and let «101» and «102» hold the top «103» eigenvectors and eigenvalues of the centered Gram matrix «104». The table is «105», fixed and shared by all layers.",
+      "zh": "令 Ēᵥ 为按 L2 归一化的输出头行，μ 为其词表均值。对中心化向量外积求和得到 Gram 矩阵，取前 r 个特征向量 Pᵣ 及特征值 Λᵣ。将 Λᵣ 的负二分之一次幂乘以 Pᵣᵀ(Ēᵥ−μ)，再归一化得到 Cᵥ，固定并跨层共享。"
+    },
+    {
+      "i": 99,
+      "type": "H4",
+      "en": "Initialization.",
+      "zh": "初始化"
+    },
+    {
+      "i": 100,
+      "type": "P",
+      "en": "Each readout matrix «106» is initialized with «107»; the write matrices «108» and the predecessor gate matrix «109» are zero-initialized with «110», so every injection starts as the identity map.",
+      "zh": "读出矩阵以 Pᵣᵀ 初始化。写入矩阵与前驱门控矩阵置零，偏置为零，使各注入初始为恒等映射。"
+    },
+    {
+      "i": 101,
+      "type": "H4",
+      "en": "Losses.",
+      "zh": "损失"
+    },
+    {
+      "i": 102,
+      "type": "P",
+      "en": "Both the backbone output and the last-write refinement output use «111» in Equation 7 and are summed with equal weight. The layer-wise supervision weight is «112», where «113» is the token cross-entropy of the backbone output and «114» rises linearly from 0 to 0.5 over the first 146 steps. For last-write refinement, the cross-entropy term is computed only where the correct token lies among the «115» candidates, and the «116» term only where the candidates hold more than «117» of the target probability, against the target distribution renormalized to the candidates.",
+      "zh": "主干和精修输出均取式 7 的 α=0.1，等权相加。逐层监督权重为停止梯度的主干词元交叉熵乘 β，前 146 步 β 从 0 线性升至 0.5。精修仅在正确词元位于 16 个候选内时计算交叉熵，仅在候选的目标概率总量大于 10⁻⁴ 时计算 L1 项，并对候选内目标分布重归一化。"
+    },
+    {
+      "i": 103,
+      "type": "H4",
+      "en": "Correct-predecessor curriculum.",
+      "zh": "正确前驱的课程安排"
+    },
+    {
+      "i": 104,
+      "type": "P",
+      "en": "Each draft block is selected with probability «118» by one draw shared by layers 1–3, which then use «119» as predecessor input. «120» is «121» for the first sixth of training and decays linearly to zero at one third.",
+      "zh": "第 1–3 层共享一次按块抽样，以概率 p 使用 √r 倍的正确前驱嵌入。前六分之一训练取 p=0.5，随后线性降至训练三分之一处的 0。"
+    },
+    {
+      "i": 105,
+      "type": "H4",
+      "en": "Training setup.",
+      "zh": "训练配置"
+    },
+    {
+      "i": 106,
+      "type": "P",
+      "en": "All drafters share the same training configuration: the same ShareGPT data with responses regenerated by the target model with thinking disabled, the same draft block of one anchor and 15 candidates, a global batch of 112 sequences, AdamW without weight decay at a peak learning rate of «122» with 4% linear warmup (146 steps) and cosine decay to zero, a maximum training sequence length of 3,072 tokens, and six epochs (3,655 steps). Table 4 lists the remaining DSpine hyperparameters.",
+      "zh": "所有方法使用相同 ShareGPT 数据，关闭思考后由目标重新生成回答。每块一个锚点与 15 个候选，全局批量 112 条序列。AdamW 不用权重衰减，峰值学习率 6×10⁻⁴，线性预热 4%（146 步），余弦衰减至零。序列上限 3072 词元，六轮共 3655 步。其余参数见表 4。"
+    },
+    {
+      "i": 107,
+      "type": "FIGCAPTION",
+      "en": "Table 4: Remaining DSpine hyperparameters for Qwen3-8B.",
+      "zh": "表 4　Qwen3-8B 上 DSpine 的其他超参数。"
+    },
+    {
+      "type": "table",
+      "id": "A1.T4.4",
+      "cells": [
+        [
+          [
+            "Hyperparameter",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Value",
+            1,
+            1,
+            1,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Draft layers L",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Hidden size",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4096",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Target feature layers",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "{1,9,17,25,33}",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Transfer-space dimension r",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1024",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Message dimension a",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "512",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Candidates K",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "16",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Anchors per sequence",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "512",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Gradient-norm clip",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1.0",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Position decay γ",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "Loss mixing α",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "0.1",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 108,
+      "type": "H2",
+      "en": "Appendix B Details of the Conditioning Experiments",
+      "zh": "附录 B　条件实验细节"
+    },
+    {
+      "i": 109,
+      "type": "H3",
+      "en": "B.1 Setup, Readouts, and Metrics",
+      "zh": "B.1　设置、读出和指标"
+    },
+    {
+      "i": 110,
+      "type": "P",
+      "en": "We use the GSM8K test set and HumanEval with the frozen official Qwen3-8B-DFlash-b16 drafter; greedy Qwen3-8B continuations (thinking disabled, at most 1,024 new tokens) serve as correct tokens. Each block contains one anchor and 15 candidates.",
+      "zh": "在 GSM8K 测试集及 HumanEval 冻结官方 Qwen3-8B-DFlash-b16。Qwen3-8B 关闭思考、贪心续写最多 1024 个新词元作为正确答案。每块一个锚点和 15 个候选。"
+    },
+    {
+      "i": 111,
+      "type": "P",
+      "en": "For layer «123», the readout is",
+      "zh": "第 ℓ 层的读出为"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«124» (9)"
+      ]
+    },
+    {
+      "i": 112,
+      "type": "P",
+      "en": "where «125» is the frozen target LM head, «126» is RMS normalization without a trainable scale, and «127» has rank 64. Each readout is fitted with cross-entropy on 500 GSM8K training questions and selected on another 100, both disjoint from the test data (AdamW, three epochs, batch size 256, learning rate «128», weight decay «129», 5% warmup, cosine decay).",
+      "zh": "E 为冻结目标输出头，n 为无可训练缩放的 RMS 归一化，UV 乘积秩为 64。各读出以 500 道 GSM8K 训练题拟合交叉熵，另 100 题选模，与测试分离。采用 AdamW，三轮，批量 256，学习率 10⁻³，权重衰减 10⁻⁴，预热 5%，余弦衰减。"
+    },
+    {
+      "i": 113,
+      "type": "P",
+      "en": "For «130» evaluated positions, the number of consecutive correct tokens is",
+      "zh": "对 T 个位置，连续正确词元数定义为"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«131» (10)"
+      ]
+    },
+    {
+      "i": 114,
+      "type": "P",
+      "en": "which, unlike «132», compares predictions with fixed correct continuations. We average blocks within each task and then over tasks; panels (b) and (c) of Figure 2 average GSM8K and HumanEval with equal weight.",
+      "zh": "该指标将预测与固定的正确续写比较，有别于 τ。先按任务内各块平均，再跨任务平均。图 2b、2c 等权汇总 GSM8K 与 HumanEval。"
+    },
+    {
+      "i": 115,
+      "type": "H3",
+      "en": "B.2 Prefix Content and Timing",
+      "zh": "B.2　前缀内容与时机"
+    },
+    {
+      "i": 116,
+      "type": "P",
+      "en": "We fix the correct token «133» as a new anchor and fill «134» with either draft predictions (P) or correct tokens (G), keeping earlier context unchanged. The target model encodes the context up to «135», and its fused features enter each draft layer as K/V; layer 1 always receives P features, while layers 2–5 follow the chosen schedule. We evaluate «136» and report the relative gain in «137» over the all-P schedule. Table 5 lists all schedules, and Figure 2(b) shows the average of the two datasets.",
+      "zh": "固定正确的 x₇ 为新锚点，将第 1–6 位填入预测值 P 或正确值 G，更早上下文不变。目标编码至第 6 位，融合特征作为各层 K/V。首层总用 P，第 2–5 层按计划切换。评估第 8–15 位的 K₈ 相对全 P 增幅。表 5 列出方案，图 2b 为两数据集均值。"
+    },
+    {
+      "i": 117,
+      "type": "FIGCAPTION",
+      "en": "Table 5: Prefix-timing conditions. Schedules list layers 1–5; P/G denotes predicted/correct prefix features. Gains in K8 are relative to the all-P baseline.",
+      "zh": "表 5　各层前缀时机。P/G 分别表示预测和正确前缀，K₈ 增幅相对全 P。"
+    },
+    {
+      "type": "table",
+      "id": "A2.T5.5",
+      "cells": [
+        [
+          [
+            "Schedule",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "GSM8K gain (%)",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "HumanEval gain (%)",
+            1,
+            1,
+            1,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "P P P P P",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "+0.00",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "+0.00",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "P G G G G",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "+6.23",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "+7.12",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "P P G G G",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "+1.87",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "+3.93",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "P P P P G",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "−0.18",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "+0.26",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "P G P P G",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "+4.18",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "+4.50",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "P P G P G",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "+1.06",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "+3.09",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "P P P G G",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "+0.70",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "+1.73",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 118,
+      "type": "H3",
+      "en": "B.3 Adjacent Predecessor versus Earlier History",
+      "zh": "B.3　紧邻前驱与更早历史"
+    },
+    {
+      "i": 119,
+      "type": "P",
+      "en": "For original-block positions 4, 8, and 12, we use the immediately preceding token as a new anchor; the earlier history and the anchor independently take draft predictions or correct tokens. The history is encoded by the target model and the predecessor enters the drafter through its input embedding, so each evaluated token is the first candidate of its new block. Table 6 reports the gain from correcting only the predecessor; the L1–L5 points in Figure 2(c) average it over the three positions. Correcting the predecessor helps in every setting; at position 12 with correct history, accuracy rises from 51.00% to 93.50% on GSM8K and from 48.78% to 91.31% on HumanEval.",
+      "zh": "对原块第 4、8、12 位，以紧邻前驱作新锚点。历史与锚点独立取预测或正确词元。历史由目标编码，前驱经输入嵌入进入草稿，各评估位均成为新块首候选。表 6 测只修正前驱的增益，图 2c 的全层点取三个位置均值。所有设置均改善。历史正确时第 12 位在 GSM8K 从 51.00% 升至 93.50%，HumanEval 从 48.78% 升至 91.31%。"
+    },
+    {
+      "i": 120,
+      "type": "FIGCAPTION",
+      "en": "Table 6: Accuracy gain (percentage points) from correcting only the predecessor. History refers to tokens before the predecessor; positions refer to the original block.",
+      "zh": "表 6　仅修正前驱的准确率增益（百分点）。历史指前驱之前的词元，位置按原块计。"
+    },
+    {
+      "type": "table",
+      "id": "A2.T6.4",
+      "cells": [
+        [
+          [
+            "Dataset",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "History",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Position 4",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Position 8",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Position 12",
+            1,
+            1,
+            1,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "GSM8K",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Predicted",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "14.88",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "19.63",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "23.38",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "GSM8K",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Correct",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "17.62",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "31.87",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "42.50",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "HumanEval",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Predicted",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "14.02",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "23.63",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "19.51",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "HumanEval",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Correct",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "17.53",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "38.72",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "42.53",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 121,
+      "type": "H3",
+      "en": "B.4 Timing of Predecessor Features",
+      "zh": "B.4　前驱特征的介入时机"
+    },
+    {
+      "i": 122,
+      "type": "P",
+      "en": "We cache the predecessor’s K/V at every layer in two forward passes, one with the predicted and one with the correct predecessor, and substitute the correct K/V only at selected layers. The comparison supplies correct features twice: at layer 5 and at one of layers 2–4. The all-predicted and all-correct schedules reproduce the two native forward passes, so the L1–L5 points in Figure 2(c) equal the content effect in Section B.3. Averaged over the three positions, L2+L5 improves accuracy over L4+L5 by 14.33 and 15.24 points on GSM8K and HumanEval with correct history (Table 7), and by 9.63 and 8.99 points with predicted history.",
+      "zh": "分别以预测和正确前驱前向并缓存各层 K/V，仅在指定层替换。正确特征提供两次，固定第 5 层，另一次在第 2–4 层选一。全预测和全正确复现原前向，图 2c 全层点等于 B.3 的内容效应。三个位置平均后，历史正确时 L2+L5 相对 L4+L5 在 GSM8K、HumanEval 提高 14.33、15.24 个百分点（表 7），历史为预测时提高 9.63、8.99 个百分点。"
+    },
+    {
+      "i": 123,
+      "type": "FIGCAPTION",
+      "en": "Table 7: L2+L5 minus L4+L5 with correct earlier history. Accuracy differences are in percentage points; K4 counts at most four consecutive correct candidates, excluding the anchor.",
+      "zh": "表 7　历史正确时 L2+L5 减 L4+L5 的差。准确率差以百分点计，K₄ 最多计四个连续正确候选，不含锚点。"
+    },
+    {
+      "type": "table",
+      "id": "A2.T7.5",
+      "cells": [
+        [
+          [
+            "Dataset",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Position",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Accuracy difference",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "K4 difference",
+            1,
+            1,
+            1,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "GSM8K",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "4",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "7.38",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "0.226",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "GSM8K",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "8",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "17.00",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "0.565",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "GSM8K",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "12",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "18.63",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "0.755",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "HumanEval",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "4",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "11.28",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "0.280",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "HumanEval",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "8",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "15.85",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "0.694",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "HumanEval",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "12",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "18.60",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "0.745",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 124,
+      "type": "H2",
+      "en": "Appendix C Experimental Details",
+      "zh": "附录 C　实验细节"
+    },
+    {
+      "i": 125,
+      "type": "FIGCAPTION",
+      "en": "Table 8: SGLang throughput (tokens/s; Figure 5). Green: speedup over AR; bold: best speculative method.",
+      "zh": "表 8　SGLang 吞吐量（词元/秒，图 5）。原表绿色数字为相对自回归加速比，粗体表示最佳投机方法。"
+    },
+    {
+      "type": "table",
+      "id": "A3.T8.2.1",
+      "cells": [
+        [
+          [
+            "Task",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Method",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Qwen3-8B (concurrency)",
+            5,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "Qwen3-4B (concurrency)",
+            5,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "2",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "16",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "32",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "16",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "32",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Baseline",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "381",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "747",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1405",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2729",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4922",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "552",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1072",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2059",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3794",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6768",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1163 3.05×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2191 2.93×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3799 2.70×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5349 1.96×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6327 1.29×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1615 2.92×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2991 2.79×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5250 2.55×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7873 2.08×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "9534 1.41×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "GSM8K",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Domino",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1193 3.13×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2229 2.98×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3884 2.76×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5576 2.04×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6675 1.36×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1626 2.94×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3001 2.80×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5254 2.55×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7909 2.08×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "10000 1.48×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1223 3.21×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2280 3.05×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3931 2.80×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5656 2.07×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6789 1.38×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1663 3.01×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3057 2.85×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5296 2.57×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7950 2.10×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "10002 1.48×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash2",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1327 3.49×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2473 3.31×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4234 3.01×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5899 2.16×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6975 1.42×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1876 3.40×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3460 3.23×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6015 2.92×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8807 2.32×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "10683 1.58×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpine",
+            1,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "1480 3.88×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2758 3.69×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4704 3.35×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "6732 2.47×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "7825 1.59×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2018 3.65×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3698 3.45×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "6442 3.13×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "9527 2.51×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "11541 1.71×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Baseline",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "380",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "743",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1394",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2629",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4524",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "550",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1061",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2012",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3577",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6107",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1218 3.21×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2329 3.13×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4017 2.88×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5581 2.12×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6589 1.46×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1673 3.04×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3144 2.96×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5605 2.79×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8192 2.29×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "10115 1.66×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "MATH-500",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Domino",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1241 3.27×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2345 3.16×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4138 2.97×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5870 2.23×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6927 1.53×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1682 3.06×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3156 2.97×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5584 2.78×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8474 2.37×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "10708 1.75×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1260 3.32×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2382 3.21×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4136 2.97×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5914 2.25×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7032 1.55×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1707 3.11×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3220 3.03×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5681 2.82×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8508 2.38×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "10454 1.71×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash2",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1403 3.69×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2647 3.56×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4542 3.26×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6322 2.40×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7384 1.63×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1991 3.62×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3691 3.48×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6452 3.21×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "9638 2.69×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "11453 1.88×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpine",
+            1,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "1522 4.01×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2875 3.87×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4968 3.56×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "7030 2.67×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "8200 1.81×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2087 3.80×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3906 3.68×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "6961 3.46×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "10217 2.86×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "12367 2.03×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Baseline",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "379",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "735",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1362",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2541",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4355",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "550",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1060",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2027",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3654",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5148",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1107 2.92×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2077 2.83×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3595 2.64×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4925 1.94×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5595 1.28×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1512 2.75×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2788 2.63×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4809 2.37×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7326 2.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8617 1.67×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "HumanEval",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Domino",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1084 2.86×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2012 2.74×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3515 2.58×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5065 1.99×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5789 1.33×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1494 2.72×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2784 2.63×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4714 2.33×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7250 1.98×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8757 1.70×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1126 2.97×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2081 2.83×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3618 2.66×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5088 2.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5861 1.35×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1524 2.77×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2833 2.67×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4832 2.38×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7319 2.00×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8630 1.68×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash2",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1225 3.23×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2329 3.17×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3876 2.85×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5433 2.14×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6141 1.41×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1755 3.19×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3347 3.16×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5488 2.71×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8334 2.28×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "9515 1.85×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpine",
+            1,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "1354 3.57×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2541 3.46×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4325 3.18×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "6158 2.42×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "6963 1.60×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1840 3.34×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3446 3.25×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "5874 2.90×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "8699 2.38×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "10134 1.97×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Baseline",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "381",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "740",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1393",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2682",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4705",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "549",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1062",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1996",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3525",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5828",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1157 3.04×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2129 2.88×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3725 2.67×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5289 1.97×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6147 1.31×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1598 2.91×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2980 2.81×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5211 2.61×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7796 2.21×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "9265 1.59×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "MBPP",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "Domino",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1139 2.99×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2117 2.86×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3677 2.64×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5338 1.99×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6302 1.34×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1569 2.86×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2932 2.76×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5063 2.54×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7775 2.21×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "9448 1.62×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpark",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1176 3.09×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2174 2.94×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3801 2.73×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5501 2.05×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6440 1.37×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1624 2.96×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3023 2.85×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5274 2.64×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "7803 2.21×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "9515 1.63×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DFlash2",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "1275 3.35×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "2333 3.15×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "4042 2.90×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "5667 2.11×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6646 1.41×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1830 3.33×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "3376 3.18×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "6064 3.04×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "8771 2.49×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "10287 1.76×",
+            1,
+            1,
+            0,
+            0,
+            0
+          ]
+        ],
+        [
+          [
+            "",
+            1,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            "DSpine",
+            1,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            "1399 3.68×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "2586 3.50×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "4465 3.21×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "6411 2.39×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "7321 1.56×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "",
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            "1948 3.55×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "3673 3.46×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "6346 3.18×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "9369 2.66×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            "11072 1.90×",
+            1,
+            1,
+            0,
+            1,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "i": 126,
+      "type": "H4",
+      "en": "Evaluation.",
+      "zh": "评估"
+    },
+    {
+      "i": 127,
+      "type": "P",
+      "en": "Each benchmark uses its complete test set (1,319 GSM8K, 500 MATH-500, 164 HumanEval, 500 MBPP, 1,055 LCB, 80 MT-Bench, and 500 Arena-Hard prompts; MT-Bench runs both turns). All methods receive identical prompts without a system message and generate at most 2,048 new tokens. Acceptance length in Table 1 is measured in SGLang with eight single-GPU instances, each serving up to 16 concurrent requests; at temperature one, tokens are sampled from the full target distribution. Every method proposes 15 draft tokens per round. «138» is averaged over the responses of each benchmark, and Avg. is the unweighted mean over benchmarks.",
+      "zh": "完整测试集依次含 GSM8K 1319、MATH-500 500、HumanEval 164、MBPP 500、LCB 1055、MT-Bench 80、Arena-Hard 500 条，MT-Bench 测两轮。提示一致，无系统消息，最多生成 2048 个词元。表 1 使用八个单卡 SGLang 实例，各最多 16 并发。温度 1 从完整目标分布采样。每轮提议 15 个词元，τ 先按各基准回复平均，再对基准等权平均。"
+    },
+    {
+      "i": 128,
+      "type": "H4",
+      "en": "Lossless verification.",
+      "zh": "无损验证"
+    },
+    {
+      "i": 129,
+      "type": "P",
+      "en": "If the first rejection occurs at position «139», we keep «140» and sample a replacement from",
+      "zh": "首次拒绝在 j 时，保留此前的候选，从下式抽取替代词元。"
+    },
+    {
+      "type": "eq",
+      "lines": [
+        "«141» (11)"
+      ]
+    },
+    {
+      "i": 130,
+      "type": "P",
+      "en": "where «142» is the vocabulary; if all «143» candidates are accepted, one additional token is sampled from the target. Together with Equation 1, this preserves the target distribution.",
+      "zh": "V 为词表。若 M 个候选全部接受，则额外从目标采样一个词元。结合式 1 可保持目标分布。"
+    },
+    {
+      "i": 131,
+      "type": "H4",
+      "en": "Decoding at temperature one.",
+      "zh": "温度 1 下解码"
+    },
+    {
+      "i": 132,
+      "type": "P",
+      "en": "All methods use SGLang’s lossless verification. DSpark, DFlash2, and DSpine sample their proposals, the latter two from the softmax of their selector or transition-cache scores over the top-16 candidates of each position, and apply rejection sampling with these proposal probabilities; DFlash and Domino propose greedily and accept a candidate when it matches the token sampled from the target.",
+      "zh": "均使用 SGLang 无损验证。DSpark、DFlash2、DSpine 采样提议，后两者在每位置前 16 个候选的选择器或转移得分上做 softmax，再按提议概率拒绝采样。DFlash 与 Domino 贪心提议，与目标采样结果一致时接受。"
+    },
+    {
+      "i": 133,
+      "type": "H4",
+      "en": "Serving.",
+      "zh": "服务配置"
+    },
+    {
+      "i": 134,
+      "type": "P",
+      "en": "Each instance uses one GPU (tensor parallelism one, BF16, FlashAttention-3 (Shah et al., 2024), CUDA graphs) at temperature zero with at most 2,048 output tokens on the complete GSM8K, MATH-500, HumanEval, and MBPP test sets, with identical prompts in the same order. Throughput is the total number of output tokens divided by the wall-clock time of the whole workload, including prefill and scheduling. All methods use the same static budget of 15 draft tokens per round.",
+      "zh": "每实例一张 GPU，TP=1，BF16、FlashAttention-3、CUDA 图，温度 0，最多输出 2048 词元。使用完整 GSM8K、MATH-500、HumanEval 和 MBPP，提示与顺序一致。吞吐为总输出词元除以含预填充与调度的实际总耗时。每轮固定提议 15 个词元。"
+    },
+    {
+      "i": 135,
+      "type": "H4",
+      "en": "Supervision targets.",
+      "zh": "监督目标"
+    },
+    {
+      "i": 136,
+      "type": "P",
+      "en": "The variants in Table 3 use the same training data, disable injection, and are trained for three epochs (1,827 steps); token CE decodes every layer through the shared final RMSNorm and the frozen target LM head. All variants are evaluated in SGLang at temperature zero.",
+      "zh": "表 3 各变体禁用注入，使用相同数据训练三轮（1827 步）。词元交叉熵通过共享末层 RMSNorm 和冻结目标头解码各层。均在 SGLang 温度 0 下评估。"
+    }
+  ],
+  "math": [
+    "<math display=\"inline\"><semantics><msub><mi>x</mi><mrow><mphantom></mphantom><mo>≤</mo><mn>0</mn></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>M</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mover accent=\"true\"><mi>x</mi><mo>^</mo></mover><msub><mrow></mrow><mrow><mn>1</mn><mo lspace=\"0.278em\" rspace=\"0.278em\">:</mo><mi>M</mi></mrow></msub></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>q</mi><mrow><mi>draft</mi><mo>,</mo><mi>t</mi></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>p</mi><mi>t</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>t</mi></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><mpadded><mi>min</mi></mpadded><mrow><mo>(</mo><mn>1</mn><mo>,</mo><mfrac><mrow><msub><mi>p</mi><mi>t</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><msub><mover accent=\"true\"><mi>x</mi><mo>^</mo></mover><mi>t</mi></msub><mo stretchy=\"false\">)</mo></mrow></mrow><mrow><msub><mi>q</mi><mrow><mi>draft</mi><mo>,</mo><mi>t</mi></mrow></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><msub><mover accent=\"true\"><mi>x</mi><mo>^</mo></mover><mi>t</mi></msub><mo stretchy=\"false\">)</mo></mrow></mrow></mfrac><mo>)</mo></mrow><mo rspace=\"2.167em\">,</mo><msub><mi>p</mi><mi>t</mi></msub><mrow><mo stretchy=\"false\">(</mo><mi>v</mi><mo stretchy=\"false\">)</mo></mrow><mo>=</mo><msub><mi>p</mi><mi>target</mi></msub><mrow><mo stretchy=\"false\">(</mo><mi>v</mi><mo lspace=\"0em\" rspace=\"0.167em\">∣</mo><msub><mi>x</mi><mrow><mphantom></mphantom><mo>≤</mo><mn>0</mn></mrow></msub><mo>,</mo><msub><mover accent=\"true\"><mi>x</mi><mo>^</mo></mover><mrow><mn>1</mn><mo lspace=\"0.278em\" rspace=\"0.278em\">:</mo><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></mrow></msub><mo stretchy=\"false\">)</mo></mrow><mo lspace=\"0em\">.</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>τ</mi><mo>=</mo><mrow><mrow><mi>𝔼</mi><mo>⁡</mo><mrow><mo stretchy=\"false\">[</mo><msub><mi>N</mi><mi>acc</mi></msub><mo stretchy=\"false\">]</mo></mrow></mrow><mo>+</mo><mn>1</mn></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>N</mi><mi>acc</mi></msub></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><mrow><msub><mi>TPOT</mi><mi>spec</mi></msub><mo>≈</mo><mfrac><mrow><msub><mi>T</mi><mi>draft</mi></msub><mo>+</mo><msub><mi>T</mi><mi>verify</mi></msub></mrow><mi>τ</mi></mfrac></mrow><mo>,</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>T</mi><mi>draft</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>T</mi><mi>verify</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>M</mi><mo>+</mo><mn>1</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>x</mi><mn>0</mn></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>M</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>x</mi><mrow><mphantom></mphantom><mo>&lt;</mo><mn>0</mn></mrow></msub></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><msub><mi>q</mi><mi>draft</mi></msub><mrow><mo stretchy=\"false\">(</mo><msub><mover accent=\"true\"><mi>x</mi><mo>^</mo></mover><mrow><mn>1</mn><mo lspace=\"0.278em\" rspace=\"0.278em\">:</mo><mi>M</mi></mrow></msub><mo lspace=\"0em\" rspace=\"0.167em\">∣</mo><msub><mi>x</mi><mrow><mphantom></mphantom><mo>≤</mo><mn>0</mn></mrow></msub><mo stretchy=\"false\">)</mo></mrow><mo rspace=\"0.111em\">=</mo><munderover><mo>∏</mo><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><mi>M</mi></munderover><msub><mi>q</mi><mrow><mi>draft</mi><mo>,</mo><mi>t</mi></mrow></msub><mrow><mo stretchy=\"false\">(</mo><msub><mover accent=\"true\"><mi>x</mi><mo>^</mo></mover><mi>t</mi></msub><mo lspace=\"0em\" rspace=\"0.167em\">∣</mo><msub><mi>x</mi><mrow><mphantom></mphantom><mo>≤</mo><mn>0</mn></mrow></msub><mo stretchy=\"false\">)</mo></mrow><mo lspace=\"0em\">.</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>K</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>C</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>p</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>C</mi><msub><mi>y</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>v</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msubsup><mi>E</mi><mi>v</mi><mo>⊤</mo></msubsup><mo lspace=\"0em\" rspace=\"0em\">​</mo><mi>h</mi></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi mathvariant=\"normal\">ℓ</mi><mn>2</mn></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>r</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>C</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>C</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>u</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi mathvariant=\"normal\">ℓ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>z</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub><mo>=</mo><mrow><msub><mi>f</mi><mi mathvariant=\"normal\">ℓ</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><msub><mi>u</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub><mo stretchy=\"false\">)</mo></mrow></mrow><mo>=</mo><mrow><msqrt><mi>r</mi></msqrt><mo lspace=\"0.337em\" rspace=\"0em\">​</mo><mrow><mi>normalize</mi><mo>⁡</mo><mrow><mo stretchy=\"false\">(</mo><mrow><msub><mi>R</mi><mi mathvariant=\"normal\">ℓ</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><msub><mi>u</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub></mrow><mo stretchy=\"false\">)</mo></mrow></mrow></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>R</mi><mi mathvariant=\"normal\">ℓ</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>r</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>normalize</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi mathvariant=\"normal\">ℓ</mi><mn>2</mn></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>x</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msqrt><mi>r</mi></msqrt><mo lspace=\"0.170em\" rspace=\"0em\">​</mo><msub><mi>C</mi><mi>x</mi></msub></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi mathvariant=\"normal\">ℓ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>t</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>z</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>z</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>g</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mrow><mphantom></mphantom><mo>=</mo><mrow><mpadded><mi>σ</mi></mpadded><mo>⁡</mo><mrow><mo>(</mo><mrow><mrow><msub><mi>G</mi><mi>q</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><msub><mi>z</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub></mrow><mo>+</mo><mrow><msub><mi>G</mi><mi>p</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><msub><mi>z</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></mrow></msub></mrow><mo>+</mo><mi>b</mi></mrow><mo>)</mo></mrow></mrow></mrow><mo>,</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>m</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mrow><mphantom></mphantom><mo>=</mo><mrow><mi>A</mi><mo lspace=\"0em\" rspace=\"0em\">​</mo><msub><mi>z</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></mrow></msub></mrow></mrow><mo>,</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>h</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mrow><mphantom></mphantom><mo>=</mo><mrow><msub><mi>u</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub><mo>+</mo><mrow><mrow><mi>RMS</mi><mo>⁡</mo><mrow><mo stretchy=\"false\">(</mo><msub><mi>u</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub><mo stretchy=\"false\">)</mo></mrow></mrow><mo lspace=\"0.170em\" rspace=\"0em\">​</mo><msub><mi>W</mi><mi mathvariant=\"normal\">ℓ</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo>(</mo><mrow><msub><mi>g</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub><mo lspace=\"0.222em\" rspace=\"0.222em\">⊙</mo><msub><mi>m</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>t</mi></mrow></msub></mrow><mo>)</mo></mrow></mrow></mrow></mrow><mo lspace=\"0em\">.</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>σ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>A</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>G</mi><mi>q</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>G</mi><mi>p</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>b</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>W</mi><mi mathvariant=\"normal\">ℓ</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>L</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>t</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>0</mn><mo>,</mo><mi mathvariant=\"normal\">…</mi><mo>,</mo><mi>t</mi></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>t</mi><mo>−</mo><mn>2</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi mathvariant=\"normal\">ℓ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>t</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>+</mo><mn>1</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>h</mi><mrow><mi>L</mi><mo>,</mo><mi>t</mi></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>K</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>s</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>z</mi><mrow><mi>L</mi><mo>,</mo><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msqrt><mi>r</mi></msqrt><mo lspace=\"0.170em\" rspace=\"0em\">​</mo><msub><mi>C</mi><mi>s</mi></msub></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>u</mi><mrow><mi>L</mi><mo>,</mo><mi>t</mi></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msubsup><mi>h</mi><mi>t</mi><mi>o</mi></msubsup><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>s</mi><mo stretchy=\"false\">)</mo></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>S</mi><mi>t</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>s</mi><mo>,</mo><mi>v</mi><mo stretchy=\"false\">)</mo></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>u</mi><mrow><mi>L</mi><mo>,</mo><mi>t</mi></mrow></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>K</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>𝒱</mi><mi>t</mi></msub><mo>=</mo><mrow><mo stretchy=\"false\">{</mo><msub><mi>v</mi><mrow><mi>t</mi><mo>,</mo><mn>1</mn></mrow></msub><mo>,</mo><mi mathvariant=\"normal\">…</mi><mo>,</mo><msub><mi>v</mi><mrow><mi>t</mi><mo>,</mo><mi>K</mi></mrow></msub><mo stretchy=\"false\">}</mo></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mrow><msub><mi>T</mi><mi>t</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">[</mo><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow><mo stretchy=\"false\">]</mo></mrow></mrow><mo>=</mo><mrow><msub><mi>S</mi><mi>t</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><msub><mi>v</mi><mrow><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow><mo>,</mo><mi>i</mi></mrow></msub><mo>,</mo><msub><mi>v</mi><mrow><mi>t</mi><mo>,</mo><mi>j</mi></mrow></msub><mo stretchy=\"false\">)</mo></mrow></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msup><mi>K</mi><mn>2</mn></msup></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>K</mi><mo>=</mo><mn>16</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>f</mi><mi mathvariant=\"normal\">ℓ</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>e</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>i</mi></mrow></msub><mo>=</mo><mrow><msub><mi>f</mi><mi mathvariant=\"normal\">ℓ</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><msub><mi>h</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>i</mi></mrow></msub><mo stretchy=\"false\">)</mo></mrow></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>C</mi><msub><mi>y</mi><mi>i</mi></msub></msub></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><mrow><msub><mi>ℒ</mi><mi>emb</mi></msub><mo rspace=\"0.111em\">=</mo><mrow><munderover><mo rspace=\"0em\">∑</mo><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>=</mo><mn>1</mn></mrow><mi>L</mi></munderover><mrow><munder><mo>∑</mo><mi>i</mi></munder><mrow><msub><mi>w</mi><mi>i</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo>[</mo><mrow><mn>1</mn><mo>−</mo><mrow><mpadded><mi>cos</mi></mpadded><mo>⁡</mo><mrow><mo>(</mo><msub><mi>e</mi><mrow><mi mathvariant=\"normal\">ℓ</mi><mo>,</mo><mi>i</mi></mrow></msub><mo>,</mo><msub><mi>C</mi><msub><mi>y</mi><mi>i</mi></msub></msub><mo>)</mo></mrow></mrow></mrow><mo>]</mo></mrow></mrow></mrow></mrow></mrow><mo lspace=\"0em\">.</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>w</mi><mi>i</mi></msub><mo>=</mo><mi>exp</mi><mrow><mo stretchy=\"false\">(</mo><mo lspace=\"0em\">−</mo><mrow><mo stretchy=\"false\">(</mo><msub><mi>t</mi><mi>i</mi></msub><mo>−</mo><mn>1</mn><mo stretchy=\"false\">)</mo></mrow><mo>/</mo><mi>γ</mi><mo stretchy=\"false\">)</mo></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>t</mi><mi>i</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>K</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>q</mi><mi>i</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>p</mi><mi>i</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>i</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi mathvariant=\"normal\">ℓ</mi><mn>1</mn></msub></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><mrow><msub><mi>ℒ</mi><mi>dist</mi></msub><mo rspace=\"0.111em\">=</mo><mrow><munder><mo>∑</mo><mi>i</mi></munder><mrow><msub><mi>w</mi><mi>i</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo>[</mo><mrow><mrow><mo>−</mo><mrow><mi>α</mi><mo lspace=\"0.167em\" rspace=\"0em\">​</mo><mrow><mi>log</mi><mo lspace=\"0.167em\">⁡</mo><msub><mi>q</mi><mi>i</mi></msub></mrow><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><msub><mi>y</mi><mi>i</mi></msub><mo stretchy=\"false\">)</mo></mrow></mrow></mrow><mo>+</mo><mrow><mrow><mo stretchy=\"false\">(</mo><mrow><mn>1</mn><mo>−</mo><mi>α</mi></mrow><mo stretchy=\"false\">)</mo></mrow><mo lspace=\"0.170em\" rspace=\"0em\">​</mo><msub><mrow><mo stretchy=\"false\">‖</mo><mrow><msub><mi>q</mi><mi>i</mi></msub><mo>−</mo><msub><mi>p</mi><mi>i</mi></msub></mrow><mo stretchy=\"false\">‖</mo></mrow><mn>1</mn></msub></mrow></mrow><mo>]</mo></mrow></mrow></mrow></mrow><mo>,</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>α</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>ℒ</mi><mi>dist</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>K</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>λ</mi></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><mrow><mi>ℒ</mi><mo>=</mo><mrow><msub><mi>ℒ</mi><mi>dist</mi></msub><mo>+</mo><mrow><mi>λ</mi><mo lspace=\"0.170em\" rspace=\"0em\">​</mo><msub><mi>ℒ</mi><mi>emb</mi></msub></mrow></mrow></mrow><mo lspace=\"0em\">.</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>τ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>τ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mo>×</mo></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>τ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>k</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mover accent=\"true\"><mi>E</mi><mo>¯</mo></mover><mi>v</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi mathvariant=\"normal\">ℓ</mi><mn>2</mn></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>v</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>μ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>P</mi><mi>r</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi mathvariant=\"normal\">Λ</mi><mi>r</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>r</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mo>∑</mo><mi>v</mi></msub><mrow><mrow><mo lspace=\"0em\" stretchy=\"false\">(</mo><mrow><msub><mover accent=\"true\"><mi>E</mi><mo>¯</mo></mover><mi>v</mi></msub><mo>−</mo><mi>μ</mi></mrow><mo stretchy=\"false\">)</mo></mrow><mo lspace=\"0em\" rspace=\"0em\">​</mo><msup><mrow><mo stretchy=\"false\">(</mo><mrow><msub><mover accent=\"true\"><mi>E</mi><mo>¯</mo></mover><mi>v</mi></msub><mo>−</mo><mi>μ</mi></mrow><mo stretchy=\"false\">)</mo></mrow><mo>⊤</mo></msup></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>C</mi><mi>v</mi></msub><mo>=</mo><mi>normalize</mi><mrow><mo>(</mo><msubsup><mi mathvariant=\"normal\">Λ</mi><mi>r</mi><mrow><mo>−</mo><mn>1</mn><mo>/</mo><mn>2</mn></mrow></msubsup><msubsup><mi>P</mi><mi>r</mi><mo>⊤</mo></msubsup><mrow><mo stretchy=\"false\">(</mo><msub><mover accent=\"true\"><mi>E</mi><mo>¯</mo></mover><mi>v</mi></msub><mo>−</mo><mi>μ</mi><mo stretchy=\"false\">)</mo></mrow><mo>)</mo></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>R</mi><mi mathvariant=\"normal\">ℓ</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msubsup><mi>P</mi><mi>r</mi><mo>⊤</mo></msubsup></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>W</mi><mi mathvariant=\"normal\">ℓ</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>G</mi><mi>p</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>b</mi><mo>=</mo><mn>0</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>α</mi><mo>=</mo><mn>0.1</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>λ</mi><mo>=</mo><mrow><msub><mi>β</mi><mi>t</mi></msub><mo lspace=\"0.167em\" rspace=\"0em\">​</mo><mrow><mi>sg</mi><mo>⁡</mo><mrow><mo stretchy=\"false\">(</mo><msub><mi>CE</mi><mi>bb</mi></msub><mo stretchy=\"false\">)</mo></mrow></mrow></mrow></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>CE</mi><mi>bb</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>β</mi><mi>t</mi></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mi>K</mi><mo>=</mo><mn>16</mn></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi mathvariant=\"normal\">ℓ</mi><mn>1</mn></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><msup><mn>10</mn><mrow><mo>−</mo><mn>4</mn></mrow></msup></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>p</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msqrt><mi>r</mi></msqrt><mo lspace=\"0.170em\" rspace=\"0em\">​</mo><msub><mi>C</mi><msub><mi>y</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub></msub></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>p</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mn>0.5</mn></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mn>6</mn><mo lspace=\"0.222em\" rspace=\"0.222em\">×</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>4</mn></mrow></msup></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi mathvariant=\"normal\">ℓ</mi></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><mrow><msub><mi>q</mi><mi mathvariant=\"normal\">ℓ</mi></msub><mo>=</mo><mrow><mpadded><mi>softmax</mi></mpadded><mo>⁡</mo><mrow><mo>(</mo><mrow><mi>E</mi><mo>⁡</mo><mrow><mo stretchy=\"false\">[</mo><mrow><mrow><mi>n</mi><mo>⁡</mo><mrow><mo stretchy=\"false\">(</mo><msub><mi>h</mi><mi mathvariant=\"normal\">ℓ</mi></msub><mo stretchy=\"false\">)</mo></mrow></mrow><mo>+</mo><mrow><msub><mi>U</mi><mi mathvariant=\"normal\">ℓ</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><msub><mi>V</mi><mi mathvariant=\"normal\">ℓ</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mi>n</mi><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><msub><mi>h</mi><mi mathvariant=\"normal\">ℓ</mi></msub><mo stretchy=\"false\">)</mo></mrow></mrow><mo>+</mo><msub><mi>b</mi><mi mathvariant=\"normal\">ℓ</mi></msub></mrow><mo stretchy=\"false\">]</mo></mrow></mrow><mo>)</mo></mrow></mrow></mrow><mo>,</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>E</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>n</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>U</mi><mi mathvariant=\"normal\">ℓ</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><msub><mi>V</mi><mi mathvariant=\"normal\">ℓ</mi></msub></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msup><mn>10</mn><mrow><mo>−</mo><mn>3</mn></mrow></msup></semantics></math>",
+    "<math display=\"inline\"><semantics><msup><mn>10</mn><mrow><mo>−</mo><mn>4</mn></mrow></msup></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>T</mi></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><msub><mi>K</mi><mi>T</mi></msub><mo rspace=\"0.111em\">=</mo><munderover><mo rspace=\"0em\">∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>T</mi></munderover><munderover><mo>∏</mo><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><mi>j</mi></munderover><mi>𝕀</mi><mrow><mo stretchy=\"false\">[</mo><msub><mover accent=\"true\"><mi>y</mi><mo>^</mo></mover><mi>t</mi></msub><mo>=</mo><msub><mi>y</mi><mi>t</mi></msub><mo stretchy=\"false\">]</mo></mrow><mo>,</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>τ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>x</mi><mn>7</mn></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>x</mi><mn>1</mn></msub><mo>,</mo><mi mathvariant=\"normal\">…</mi><mo>,</mo><msub><mi>x</mi><mn>6</mn></msub></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>x</mi><mn>6</mn></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><msub><mi>x</mi><mn>8</mn></msub><mo>,</mo><mi mathvariant=\"normal\">…</mi><mo>,</mo><msub><mi>x</mi><mn>15</mn></msub></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><msub><mi>K</mi><mn>8</mn></msub></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>τ</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>j</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mrow><mover accent=\"true\"><mi>x</mi><mo>^</mo></mover><msub><mrow></mrow><mrow><mn>1</mn><mo lspace=\"0.278em\" rspace=\"0.278em\">:</mo><mrow><mi>j</mi><mo>−</mo><mn>1</mn></mrow></mrow></msub></mrow></semantics></math>",
+    "<math display=\"block\"><semantics><mrow><mrow><mrow><mrow><msubsup><mi>p</mi><mi>j</mi><mi>corr</mi></msubsup><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>v</mi><mo stretchy=\"false\">)</mo></mrow></mrow><mo>=</mo><mfrac><msub><mrow><mo stretchy=\"false\">[</mo><mrow><mrow><msub><mi>p</mi><mi>j</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>v</mi><mo stretchy=\"false\">)</mo></mrow></mrow><mo>−</mo><mrow><msub><mi>q</mi><mrow><mi>draft</mi><mo>,</mo><mi>j</mi></mrow></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>v</mi><mo stretchy=\"false\">)</mo></mrow></mrow></mrow><mo stretchy=\"false\">]</mo></mrow><mo>+</mo></msub><mrow><msub><mo>∑</mo><mrow><mi>u</mi><mo>∈</mo><mi>𝒱</mi></mrow></msub><msub><mrow><mo lspace=\"0em\" stretchy=\"false\">[</mo><mrow><mrow><msub><mi>p</mi><mi>j</mi></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>u</mi><mo stretchy=\"false\">)</mo></mrow></mrow><mo>−</mo><mrow><msub><mi>q</mi><mrow><mi>draft</mi><mo>,</mo><mi>j</mi></mrow></msub><mo lspace=\"0em\" rspace=\"0em\">​</mo><mrow><mo stretchy=\"false\">(</mo><mi>u</mi><mo stretchy=\"false\">)</mo></mrow></mrow></mrow><mo stretchy=\"false\">]</mo></mrow><mo>+</mo></msub></mrow></mfrac></mrow><mo rspace=\"2.167em\">,</mo><mrow><msub><mrow><mo stretchy=\"false\">[</mo><mi>a</mi><mo stretchy=\"false\">]</mo></mrow><mo>+</mo></msub><mo>=</mo><mrow><mi>max</mi><mo>⁡</mo><mrow><mo stretchy=\"false\">(</mo><mi>a</mi><mo>,</mo><mn>0</mn><mo stretchy=\"false\">)</mo></mrow></mrow></mrow></mrow><mo>,</mo></mrow></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>𝒱</mi></semantics></math>",
+    "<math display=\"inline\"><semantics><mi>M</mi></semantics></math>"
+  ],
+  "refs": [
+    [
+      "bib.bib1",
+      "Leviathan et al. (2023) Yaniv Leviathan, Matan Kalman, and Yossi Matias. Fast inference from transformers via speculative decoding. In Andreas Krause, Emma Brunskill, Kyunghyun Cho, Barbara Engelhardt, Sivan Sabato, and Jonathan Scarlett, editors, Proceedings of the 40th International Conference on Machine Learning, volume 202 of Proceedings of Machine Learning Research, pages 19274–19286. PMLR, 2023."
+    ],
+    [
+      "bib.bib2",
+      "Li et al. (2025) Yuhui Li, Fangyun Wei, Chao Zhang, and Hongyang Zhang. EAGLE-3: Scaling up inference acceleration of large language models via training-time test. In Advances in Neural Information Processing Systems, volume 38, 2025. 10.52202/085713-4562. URL https://papers.nips.cc/paper_files/paper/2025/hash/c7b5a35ea98b62512a869c19ea7b03cb-Abstract-Conference.html."
+    ],
+    [
+      "bib.bib3",
+      "Chen et al. (2026) Jian Chen, Yesheng Liang, and Zhijian Liu. DFlash: Block diffusion for flash speculative decoding. In Proceedings of the 43rd International Conference on Machine Learning, volume 306 of Proceedings of Machine Learning Research. PMLR, 2026."
+    ],
+    [
+      "bib.bib4",
+      "DFlash2 Team (2026) DFlash2 Team. DFlash 2: Keep drafting parallel. Blog post, August 2026. URL https://inco.ai/blog/dflash2/."
+    ],
+    [
+      "bib.bib5",
+      "Huang et al. (2026) Jianuo Huang, Yaojie Zhang, Qituan Zhang, Hao Lin, Hanlin Xu, and Linfeng Zhang. Domino: Decoupling causal modeling from autoregressive drafting in speculative decoding. arXiv preprint arXiv:2605.29707, 2026. URL https://arxiv.org/abs/2605.29707."
+    ],
+    [
+      "bib.bib6",
+      "Cheng et al. (2026) Xin Cheng, Xingkai Yu, Chenze Shao, Jiashi Li, Yunfan Xiong, Yi Qian, Jiaqi Zhu, Shirong Ma, Xiaokang Zhang, Jiasheng Ye, Qinyu Chen, Chengqi Deng, Jiping Yu, Damai Dai, Zhengyan Zhang, Yixuan Wei, Yixuan Tan, Wenkai Yang, Runxin Xu, Yu Wu, Zhean Xu, Xuanyu Wang, Muyang Chen, Rui Tian, Xiao Bi, Zhewen Hao, Shaoyuan Chen, Huanqi Cao, Wentao Zhang, Anyi Xu, Huishuai Zhang, Dongyan Zhao, and Wenfeng Liang. DSpark: Confidence-scheduled speculative decoding with semi-autoregressive generation. arXiv preprint arXiv:2607.05147, 2026. URL https://arxiv.org/abs/2607.05147."
+    ],
+    [
+      "bib.bib7",
+      "Zhang et al. (2026) Jiebin Zhang, Zhenghan Yu, Song Liu, Eugene J. Yu, Zheng Li, Dawei Zhu, Jiangshan Duo, Weimin Xiong, Yifan Song, Guanghua Yu, Jianchen Zhu, and Sujian Li. DFlare: Scaling up draft capacity for block diffusion speculative decoding. arXiv preprint arXiv:2606.02091, 2026. URL https://arxiv.org/abs/2606.02091."
+    ],
+    [
+      "bib.bib8",
+      "Bengio et al. (2015) Samy Bengio, Oriol Vinyals, Navdeep Jaitly, and Noam Shazeer. Scheduled sampling for sequence prediction with recurrent neural networks. In C. Cortes, N. Lawrence, D. Lee, M. Sugiyama, and R. Garnett, editors, Advances in Neural Information Processing Systems, volume 28. Curran Associates, Inc., 2015."
+    ],
+    [
+      "bib.bib9",
+      "Yang et al. (2025) An Yang, Anfeng Li, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo Zheng, Bowen Yu, Chang Gao, Chengen Huang, Chenxu Lv, et al. Qwen3 technical report, 2025."
+    ],
+    [
+      "bib.bib10",
+      "Cobbe et al. (2021) Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, Christopher Hesse, and John Schulman. Training verifiers to solve math word problems, 2021."
+    ],
+    [
+      "bib.bib11",
+      "Lightman et al. (2023) Hunter Lightman, Vineet Kosaraju, Yura Burda, Harri Edwards, Bowen Baker, Teddy Lee, Jan Leike, John Schulman, Ilya Sutskever, and Karl Cobbe. Let’s verify step by step, 2023."
+    ],
+    [
+      "bib.bib12",
+      "Chen et al. (2021) Mark Chen, Jerry Tworek, Heewoo Jun, Qiming Yuan, Henrique Ponde de Oliveira Pinto, Jared Kaplan, Harri Edwards, Yuri Burda, Nicholas Joseph, Greg Brockman, et al. Evaluating large language models trained on code, 2021."
+    ],
+    [
+      "bib.bib13",
+      "Austin et al. (2021) Jacob Austin, Augustus Odena, Maxwell Nye, Maarten Bosma, Henryk Michalewski, David Dohan, Ellen Jiang, Carrie Cai, Michael Terry, Quoc Le, and Charles Sutton. Program synthesis with large language models, 2021."
+    ],
+    [
+      "bib.bib14",
+      "Jain et al. (2024) Naman Jain, King Han, Alex Gu, Wen-Ding Li, Fanjia Yan, Tianjun Zhang, Sida Wang, Armando Solar-Lezama, Koushik Sen, and Ion Stoica. LiveCodeBench: Holistic and contamination free evaluation of large language models for code, 2024."
+    ],
+    [
+      "bib.bib15",
+      "Zheng et al. (2023a) Lianmin Zheng, Wei-Lin Chiang, Ying Sheng, Siyuan Zhuang, Zhanghao Wu, Yonghao Zhuang, Zi Lin, Zhuohan Li, Dacheng Li, Eric P. Xing, et al. Judging LLM-as-a-judge with MT-Bench and Chatbot Arena, 2023a."
+    ],
+    [
+      "bib.bib16",
+      "Li et al. (2024a) Tianle Li, Wei-Lin Chiang, Evan Frick, Lisa Dunlap, Tianhao Wu, Banghua Zhu, Joseph E. Gonzalez, and Ion Stoica. From crowdsourced data to high-quality benchmarks: Arena-Hard and BenchBuilder pipeline, 2024a."
+    ],
+    [
+      "bib.bib17",
+      "Zheng et al. (2023b) Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie, Chuyue Sun, Jeff Huang, Cody Hao Yu, Shiyi Cao, Christos Kozyrakis, Ion Stoica, Joseph E. Gonzalez, Clark Barrett, and Ying Sheng. SGLang: Efficient execution of structured language model programs, 2023b."
+    ],
+    [
+      "bib.bib18",
+      "Chen et al. (2023) Charlie Chen, Sebastian Borgeaud, Geoffrey Irving, Jean-Baptiste Lespiau, Laurent Sifre, and John Jumper. Accelerating large language model decoding with speculative sampling. arXiv preprint arXiv:2302.01318, 2023. URL https://arxiv.org/abs/2302.01318."
+    ],
+    [
+      "bib.bib19",
+      "Cai et al. (2024) Tianle Cai, Yuhong Li, Zhengyang Geng, Hongwu Peng, Jason D. Lee, Deming Chen, and Tri Dao. Medusa: Simple LLM inference acceleration framework with multiple decoding heads. In Ruslan Salakhutdinov, Zico Kolter, Katherine Heller, Adrian Weller, Nuria Oliver, Jonathan Scarlett, and Felix Berkenkamp, editors, Proceedings of the 41st International Conference on Machine Learning, volume 235 of Proceedings of Machine Learning Research, pages 5209–5235. PMLR, 2024."
+    ],
+    [
+      "bib.bib20",
+      "Ankner et al. (2024) Zachary Ankner, Rishab Parthasarathy, Aniruddha Nrusimha, Christopher Rinard, Jonathan Ragan-Kelley, and William Brandon. Hydra: Sequentially-dependent draft heads for Medusa decoding. In First Conference on Language Modeling, 2024. URL https://openreview.net/forum?id=FbhjirzvJG."
+    ],
+    [
+      "bib.bib21",
+      "Li et al. (2024b) Yuhui Li, Fangyun Wei, Chao Zhang, and Hongyang Zhang. EAGLE: Speculative sampling requires rethinking feature uncertainty. In Ruslan Salakhutdinov, Zico Kolter, Katherine Heller, Adrian Weller, Nuria Oliver, Jonathan Scarlett, and Felix Berkenkamp, editors, Proceedings of the 41st International Conference on Machine Learning, volume 235 of Proceedings of Machine Learning Research, pages 28935–28948. PMLR, 2024b."
+    ],
+    [
+      "bib.bib22",
+      "Li et al. (2024c) Yuhui Li, Fangyun Wei, Chao Zhang, and Hongyang Zhang. EAGLE-2: Faster inference of language models with dynamic draft trees. In Yaser Al-Onaizan, Mohit Bansal, and Yun-Nung Chen, editors, Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing, pages 7421–7432, Miami, Florida, USA, November 2024c. Association for Computational Linguistics. 10.18653/v1/2024.emnlp-main.422. URL https://aclanthology.org/2024.emnlp-main.422/."
+    ],
+    [
+      "bib.bib23",
+      "Miao et al. (2024) Xupeng Miao, Gabriele Oliaro, Zhihao Zhang, Xinhao Cheng, Zeyu Wang, Zhengxin Zhang, Rae Ying Yee Wong, Alan Zhu, Lijie Yang, Xiaoxiang Shi, Chunan Shi, Zhuoming Chen, Daiyaan Arfeen, Reyna Abhyankar, and Zhihao Jia. SpecInfer: Accelerating large language model serving with tree-based speculative inference and verification. In Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 3, ASPLOS ’24, pages 932–949. ACM, 2024. 10.1145/3620666.3651335."
+    ],
+    [
+      "bib.bib24",
+      "Stern et al. (2018) Mitchell Stern, Noam Shazeer, and Jakob Uszkoreit. Blockwise parallel decoding for deep autoregressive models. In S. Bengio, H. Wallach, H. Larochelle, K. Grauman, N. Cesa-Bianchi, and R. Garnett, editors, Advances in Neural Information Processing Systems, volume 31. Curran Associates, Inc., 2018."
+    ],
+    [
+      "bib.bib25",
+      "An et al. (2026) Zihao An, Huajun Bai, Ziqiong Liu, Dong Li, and Emad Barsoum. PARD: Accelerating LLM inference with low-cost PARallel draft model adaptation. In The Fourteenth International Conference on Learning Representations, 2026. URL https://openreview.net/forum?id=XbOyv7iVGL."
+    ],
+    [
+      "bib.bib26",
+      "Liu et al. (2026) Fuliang Liu, Xue Li, Ketai Zhao, Yinxi Gao, Ziyan Zhou, Zhonghui Zhang, Zhibin Wang, Wanchun Dou, Sheng Zhong, and Chen Tian. DART: Diffusion-inspired speculative decoding for fast LLM inference. arXiv preprint arXiv:2601.19278, 2026. URL https://arxiv.org/abs/2601.19278."
+    ],
+    [
+      "bib.bib27",
+      "Christopher et al. (2025) Jacob K Christopher, Brian R. Bartoldson, Tal Ben-Nun, Michael Cardei, Bhavya Kailkhura, and Ferdinando Fioretto. Speculative diffusion decoding: Accelerating language generation through diffusion. In Luis Chiruzzo, Alan Ritter, and Lu Wang, editors, Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers), pages 12042–12059, Albuquerque, New Mexico, April 2025. Association for Computational Linguistics. 10.18653/v1/2025.naacl-long.601. URL https://aclanthology.org/2025.naacl-long.601/."
+    ],
+    [
+      "bib.bib28",
+      "Li et al. (2026) Guanghao Li, Zhihui Fu, Min Fang, Qibin Zhao, Ming Tang, Chun Yuan, and Jun Wang. DiffuSpec: Unlocking diffusion language models for speculative decoding. In Maria Liakata, Viviane P. Moreira, Jiajun Zhang, and David Jurgens, editors, Findings of the Association for Computational Linguistics: ACL 2026, pages 20896–20910, San Diego, California, United States, July 2026. Association for Computational Linguistics. 10.18653/v1/2026.findings-acl.1048. URL https://aclanthology.org/2026.findings-acl.1048/."
+    ],
+    [
+      "bib.bib29",
+      "Chen et al. (2025) Keyu Chen, Zhifeng Shen, Daohai Yu, Haoqian Wu, Wei Wen, Jianfeng He, Ruizhi Qiao, and Xing Sun. ASPD: Unlocking adaptive serial-parallel decoding by exploring intrinsic parallelism in LLMs. arXiv preprint arXiv:2508.08895, 2025. URL https://arxiv.org/abs/2508.08895."
+    ],
+    [
+      "bib.bib30",
+      "Wu et al. (2026) Tianyu Wu, Yu Yao, Zhenting Qi, Han Zheng, Zhuohan Wang, Haoran Ma, Lawrence Liao, Himabindu Lakkaraju, Ju Li, and Yilun Du. D-PACE: Dynamic position-aware cross-entropy for parallel speculative drafting. arXiv preprint arXiv:2605.18810, 2026. URL https://arxiv.org/abs/2605.18810."
+    ],
+    [
+      "bib.bib31",
+      "Ringel and Romano (2026) Liran Ringel and Yaniv Romano. Accelerating speculative decoding with block diffusion draft trees. arXiv preprint arXiv:2604.12989, 2026. URL https://arxiv.org/abs/2604.12989."
+    ],
+    [
+      "bib.bib32",
+      "Rheinboldt et al. (2026) Peer Rheinboldt, Frédéric Berdoz, and Roger Wattenhofer. TreeFlash: Parallel AR-approximation for faster speculative decoding. arXiv preprint arXiv:2606.03819, 2026. URL https://arxiv.org/abs/2606.03819."
+    ],
+    [
+      "bib.bib33",
+      "Wang et al. (2026) Zheng Wang, Davis Wertheimer, Yu Chin Fabian Lim, Mudhakar Srivatsa, Raghu K. Ganti, Minjia Zhang, and Naigang Wang. xPress: Parallel refinement for diffusion drafters in speculative decoding. arXiv preprint arXiv:2608.02438, 2026. URL https://arxiv.org/abs/2608.02438."
+    ],
+    [
+      "bib.bib34",
+      "Rusanovsky et al. (2026) Matan Rusanovsky, Yoav Miron, Roy Uziel, Omer Belhasin, Hao Guo, Ran Zilberstein, Maor Ashkenazi, and Michael Elad. LiLiCorr: Lightweight likelihood correlation of parallel drafts for speculative decoding. arXiv preprint arXiv:2608.20530, 2026. URL https://arxiv.org/abs/2608.20530."
+    ],
+    [
+      "bib.bib35",
+      "Hu et al. (2026) Lanxiang Hu, Zhaoxiang Feng, Yulun Wu, Haoran Yuan, Yujie Zhao, Yu-Yang Qian, Bojun Wang, Peng Zhao, Daxin Jiang, Yibo Zhu, Tajana Rosing, and Hao Zhang. JetSpec: Breaking the scaling ceiling of speculative decoding with parallel tree drafting. arXiv preprint arXiv:2606.18394, 2026. URL https://arxiv.org/abs/2606.18394."
+    ],
+    [
+      "bib.bib36",
+      "Shah et al. (2024) Jay Shah, Ganesh Bikshandi, Ying Zhang, Vijay Thakkar, Pradeep Ramani, and Tri Dao. FlashAttention-3: Fast and accurate attention with asynchrony and low-precision, 2024."
+    ]
+  ]
+}

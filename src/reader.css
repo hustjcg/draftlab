@@ -1,0 +1,53 @@
+.paperShelf{display:grid;grid-template-columns:1.05fr repeat(5,1fr);align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:12px;margin:4px 0 24px}
+.paperShelf a,.paperShelf>div{padding:12px clamp(10px,1.1vw,22px);font-size:16px;font-weight:650;border-radius:10px}
+.paperShelf small{display:block;font-weight:400;color:var(--sub);margin-top:4px;font-size:13px}
+.paperShelf strong{display:flex;gap:6px;align-items:center}
+.paperShelf a svg{width:14px;height:14px;color:var(--sub);transition:transform .22s}
+.paperShelf a:hover,.paperShelf a:focus-visible{color:var(--accent);background:var(--tint)}
+.paperShelf a:hover svg{transform:translateX(4px);color:inherit}
+.paperShelf>div{color:var(--accent)}
+.bilingual .paper{overflow:visible;min-width:0}
+.readerBar{display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;top:var(--h);z-index:4;background:var(--paper);padding:12px 0;border-bottom:1px solid var(--line);margin-top:-12px;margin-bottom:22px}
+.readerBar .newsMeta{margin:0;flex-wrap:wrap}
+.readerBar .newsMeta a{color:var(--sub)}
+.language{display:flex;flex-shrink:0;background:var(--tint);border-radius:10px;padding:4px;gap:2px}
+.language button{font-size:14px;border-radius:7px;padding:6px 14px;line-height:1.45;color:var(--sub);background:none;transition:color .18s,background .18s,transform .18s}
+.language button:hover{color:var(--accent)}
+.language button:active{transform:scale(.95)}
+.language button[aria-pressed=true]{background:var(--paper);box-shadow:0 1px 5px #1b32481a;color:var(--accent);font-weight:650}
+.paperCredit{color:var(--sub);font-size:14px;line-height:1.8;margin-top:14px;overflow-wrap:anywhere}
+.paperCredit div{padding-top:10px;font-size:13px}
+.paperCredit a:hover,.readerBar .newsMeta a:hover{color:var(--accent);text-decoration:underline}
+#readingBody{min-width:0;overflow-wrap:anywhere}
+.bilingual .paper h2{scroll-margin-top:calc(var(--h) + 85px)}
+.bilingual .paper h1{line-height:1.35;text-wrap:pretty}
+.bilingual .paperRows>p{font-size:16px;line-height:1.95;color:var(--ink);margin:16px 0}
+.bilingual .paperRows figure{margin:26px 0 8px}
+.paperCaption{color:var(--sub);font-size:14px;line-height:1.75;margin:10px 0 16px}
+.bilingual .paperRows .tablebox{margin-bottom:24px}
+.paperRows .dlEq{margin:15px 0}
+.paperRows .dlEq>div>div{display:flex;align-items:center;gap:14px;white-space:nowrap;width:max-content;margin:auto}
+.paperRows .dlEq math{min-width:0}
+.paperRows p math{max-width:100%;overflow-x:auto;overflow-y:hidden}
+.bilingual .docnav{max-height:calc(100dvh - var(--h) - 48px);overflow-y:auto;scrollbar-width:thin}
+.bilingual #anchors a{line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+#readingBody:lang(en) .paperRows p{line-height:1.78}
+@media(max-width:1180px){.paperShelf{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:960px){
+ .bilingual #anchors a{flex:none;white-space:nowrap;overflow-wrap:normal}
+ .bilingual #anchors{scrollbar-width:thin}
+}
+@media(max-width:670px){
+ .paperShelf{grid-template-columns:repeat(2,1fr);padding:7px}
+ .paperShelf a,.paperShelf>div{font-size:15px}
+ .readerBar time,.readerBar .newsMeta a{display:none}
+ .language button{padding:6px 11px;font-size:13px}
+ .bilingual .articlebar{gap:6px;flex-wrap:wrap}
+ .bilingual .crumb{font-size:13px;gap:4px}
+ .bilingual #share{font-size:12px}
+ .bilingual .paperRows>p{font-size:15px}
+ .bilingual .paper h1{font-size:24px}
+ .bilingual .readerBar{margin-top:-6px}
+ #readingBody:lang(en) .dlTable figcaption::after{content:"Scroll horizontally for the full table"}
+}
+@media print{.readerBar{display:none}}

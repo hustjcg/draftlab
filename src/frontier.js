@@ -1,7 +1,7 @@
 // Curated summaries and live metadata remain separate. Opening a page makes no network request.
 let currentFeed=feedSnapshot, pendingFeed=null, feedNotice='', focusName='dlite'
 const highlights=[
- ['dlite','论文全译','DLite','长对话里，草稿模型也要记住全部历史吗？','DLite 复用目标模型的多层隐藏状态。读完推理流程、两阶段训练和消融实验，了解省去草稿侧历史缓存的条件。'],
+ ['dlite','无历史起草','DLite','长对话里，草稿模型也要记住全部历史吗？','DLite 复用目标模型的多层隐藏状态。读完推理流程、两阶段训练和消融实验，了解省去草稿侧历史缓存的条件。'],
  ['plateautree','昇腾推理','PlateauTree','草稿树越大，推理就越快吗？','在昇腾 950DT 上，研究者按硬件计算粒度安排分支。两个模型的吞吐收益差了近 10 个百分点。'],
  ['torchspec','草稿训练','TorchSpec','提取和训练，如何同时进行？','让主模型按批次提供特征，训练侧按需读取。只缓存正在交接的批次，减少隐藏状态对磁盘的占用。'],
  ['draftport','模型迁移','DraftPort','换了主模型，还要从头训练吗？','先用少量数据对齐新旧主模型的特征，再复用旧草稿。论文验证了跨模型与跨分词器的迁移。']
