@@ -76,15 +76,15 @@ for(const a of gallery){
 }
 const feedSnapshot=JSON.parse(read('content/feed.json'))
 if(!validDate(feedSnapshot.checked)||!feedSnapshot.items.length)throw Error('Check feed snapshot')
+// Build the three local lessons as scoped components. No frame or resize messages.
 const lessons=['methods','flow','source'].map(name=>{
  const html=read('content/dlite/'+name+'.html')
- if(/file:\/\/|\b[A-Z]:[\\/]|localhost|127\.0\.0\.1/i.test(html))throw Error('Local dependency in '+name)
- const script=html.match(/<script>([\s\S]*?)<\/script>/)
- if(!script)throw Error('Missing script in '+name)
- new Function(script[1])
- return html.replace('<script>',`<script>addEventListener('keydown',e=>{if(e.key==='Escape')parent.postMessage('dlite:escape','*')})\n`)
+ const markup=html.match(/<style>[\s\S]*?(?=<script>)/)?.[0]
+ const script=html.match(/<script>([\s\S]*?)<\/script>/)?.[1]
+ if(!markup||!script||/file:\/\/|\b[A-Z]:[\\/]|localhost|127\.0\.0\.1/i.test(html))throw Error('Invalid guide '+name)
+ return `function(root){root.innerHTML=${json(markup)};\n${script}\n}`
 })
-const js='const dliteLessons='+json(lessons)+',briefNotes='+json(JSON.parse(read('content/industry.json')))+',gallery='+json(gallery)+',docs='+json(docs)+',icons='+json(icons)+',dataset='+json(trend)+',navigation='+json(navigation)+',frontier='+json(frontier)+',feedSnapshot='+json(feedSnapshot)+';\n'+read('src/catalog.js')+'\n'+read('src/feed.js')+'\n'+read('src/frontier.js')+'\n'+read('src/brief.js')+'\n'+read('src/gallery.js')+'\n'+read('src/footer.js')+'\n'+read('src/home.js')+'\n'+read('src/dlite.js')+'\n'+read('src/reader.js')+'\n'+read('src/app.js')
+const js='const dliteLessons=['+lessons.join(',')+'],briefNotes='+json(JSON.parse(read('content/industry.json')))+',gallery='+json(gallery)+',docs='+json(docs)+',icons='+json(icons)+',dataset='+json(trend)+',navigation='+json(navigation)+',frontier='+json(frontier)+',feedSnapshot='+json(feedSnapshot)+';\n'+read('src/catalog.js')+'\n'+read('src/feed.js')+'\n'+read('src/frontier.js')+'\n'+read('src/brief.js')+'\n'+read('src/gallery.js')+'\n'+read('src/footer.js')+'\n'+read('src/home.js')+'\n'+read('src/dlite.js')+'\n'+read('src/reader.js')+'\n'+read('src/app.js')
 new Function(js)
 const output=`<!doctype html>
 <html lang="zh-CN">

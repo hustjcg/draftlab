@@ -1,58 +1,91 @@
-// Enhancements are mounted after rendering, keeping the paper and its section IDs intact.
-function addDLiteTools(body,en){
- const labels=en?['Fig. 2 · Drafting methods','Fig. 3 · Walkthrough','Code walkthrough']:['图 2 · 四种起草方式','图 3 · 推理分步演示','架构与源码导读']
- const icons=['Layers','Play','CodeXml']
- const button=i=>`<button type="button" data-lesson="${i}" aria-haspopup="dialog">${ic(icons[i])}<span>${labels[i]}</span>${ic('ChevronRight')}</button>`
- const bar=document.createElement('div')
- bar.className='dlTools'
- bar.innerHTML=labels.map((_,i)=>button(i)).join('')
- body.querySelector('h1').after(bar)
- const pictures=[...body.querySelectorAll('.dlText figure .dlZoom')]
- for(const i of [1,2]){
-  const figure=pictures[i]?.closest('figure')
-  if(!figure)continue
-  const caption=figure.nextElementSibling?.matches('.paperCaption')?figure.nextElementSibling:figure
-  const tools=document.createElement('div')
-  tools.className='dlInline'
-  tools.innerHTML=button(i-1)+(i===2?button(2):'')
-  caption.after(tools)
+// The article and the two navigation groups stay mounted across DLite routes.
+const dliteSections=['methods','flow','source']
+const dlitePaper='#frontier/dlite'
+function addDLiteTools(en){
+ const nav=$('.bilingual .docnav')
+ nav.setAttribute('aria-label','DLite 阅读导航')
+ let guides=nav.querySelector('.dlGuides')
+ if(!guides){
+  guides=document.createElement('div')
+  guides.className='dlGuides'
+  nav.prepend(guides)
  }
- const buttons=body.querySelectorAll('[data-lesson]')
- for(const b of buttons){
-  if(en)b.title='Interactive guide in Chinese'
-  b.onclick=()=>openDLiteLesson(+b.dataset.lesson,labels,en)
- }
+ const labels=en?['Drafting methods','Inference steps','Code walkthrough']:['四种起草方式','推理分步演示','架构与源码导读']
+ guides.innerHTML='<b>交互导读</b><div>'+dliteSections.map((key,i)=>
+  `<a href="${dlitePaper}/${key}" data-guide="${key}">${ic(['Layers','Play','CodeXml'][i])}<span>${labels[i]}</span></a>`
+ ).join('')+'</div>'
 }
-function openDLiteLesson(index,labels,en){
- const tabNames=en?['Fig. 2 · Methods','Fig. 3 · Steps','Code']:['图 2 · 起草对比','图 3 · 分步演示','源码导读']
- const dialog=document.createElement('dialog')
- dialog.className='dlLesson'
- dialog.setAttribute('aria-label',en?'DLite interactive guides in Chinese':'DLite 交互导读')
- dialog.innerHTML=`<div class="dlLessonBar"><b>DLite</b><div role="group" aria-label="${en?'Guides in Chinese':'选择导读'}">${tabNames.map(label=>`<button type="button">${label}</button>`).join('')}</div>
- <button class="dlClose" aria-label="${en?'Return to paper':'返回论文'}" autofocus>${ic('X')}</button></div>`
- const tabs=[...dialog.querySelectorAll('[role=group] button')]
- function load(i){
-  tabs.forEach((t,k)=>t.setAttribute('aria-pressed',i===k))
-  // Replace the browsing context so hidden canvases cannot keep animating.
-  dialog.querySelector('iframe')?.remove()
-  const frame=document.createElement('iframe')
-  frame.title=labels[i]
-  frame.setAttribute('sandbox','allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads')
-  frame.srcdoc=dliteLessons[i]
-  dialog.append(frame)
+
+function mountDLiteReader(section){
+ const reader=$('.bilingual .reading'),article=reader.querySelector('.paper')
+ const panel=document.createElement('section')
+ panel.className='dlStudy panel'
+ panel.hidden=true
+ article.after(panel)
+ const nav=reader.querySelector('.docnav')
+ const mainTitle=()=>$('#readingBody h1').textContent+' · DraftLab'
+ let paperHash=dlitePaper
+
+ function show(key){
+  const index=dliteSections.indexOf(key)
+  const links=nav.querySelectorAll('[data-guide]')
+  for(const a of links){
+   a.classList.toggle('active',a.dataset.guide===key)
+   if(a.dataset.guide===key)a.setAttribute('aria-current','page')
+   else a.removeAttribute('aria-current')
+  }
+  if(index<0){
+   panel.hidden=true
+   panel.replaceChildren()
+   article.hidden=false
+   document.title=mainTitle()
+   const target=document.getElementById('sect'+key)
+   if(Number.isFinite(history.state?.dlRestore)){
+    window.scrollTo({top:history.state.dlRestore,behavior:'instant'})
+   }else if(target){
+    target.scrollIntoView({behavior:'instant'})
+   }else window.scrollTo({top:0,behavior:'instant'})
+   reader.updateChapter()
+   return
+  }
+  // Preserve the sticky column's distance from the top even when switching from mid-paper.
+  const railTop=parseFloat(getComputedStyle(nav).top)
+  const guideTop=Number.isFinite(railTop)
+   ? Math.min(scrollY,Math.max(0,reader.getBoundingClientRect().top+scrollY-railTop))
+   : 0
+  const title=['图 2 · 四种起草方式','图 3 · 推理分步演示','架构与源码导读'][index]
+  document.title=title+' · DLite · DraftLab'
+  panel.innerHTML=`<div class="dlStudyHead"><h1>${title}</h1><a href="${paperHash}">${ic('ArrowLeft')}返回论文</a></div><div class="dlComponent"></div>`
+  panel.querySelector('a').onclick=e=>{
+   if(history.state?.dlGuide&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
+    e.preventDefault()
+    history.back()
+   }
+  }
+  // Shadow DOM keeps lesson styles local while normal document flow determines height.
+  const host=panel.querySelector('.dlComponent')
+  dliteLessons[index](host.attachShadow({mode:'open'}))
+  article.hidden=true
+  panel.hidden=false
+  reader.updateChapter()
+  window.scrollTo({top:guideTop,behavior:'instant'})
  }
- tabs.forEach((t,i)=>t.onclick=()=>{if(t.getAttribute('aria-pressed')!=='true')load(i)})
- dialog.querySelector('.dlClose').onclick=()=>dialog.close()
- dialog.onclick=e=>{if(e.target===dialog)dialog.close()}
- const onEscape=e=>{
-  if(e.source===dialog.querySelector('iframe')?.contentWindow&&e.data==='dlite:escape')dialog.close()
- }
- window.addEventListener('message',onEscape)
- const remove=()=>{window.removeEventListener('message',onEscape);window.removeEventListener('hashchange',remove);dialog.remove()}
- dialog.onclose=remove
- window.addEventListener('hashchange',remove,{once:true})
- // Route changes remove the dialog and its frame together with the article.
- document.querySelector('#readingBody').append(dialog)
- load(index)
- dialog.showModal()
+ nav.addEventListener('click',e=>{
+  const a=e.target.closest('a')
+  if(!a||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return
+  e.preventDefault()
+  if(a.dataset.guide){
+   if(location.hash===a.hash)return
+   if(panel.hidden){
+    paperHash=location.hash
+    history.replaceState({...history.state,dlRestore:scrollY},'')
+    history.pushState({dlGuide:true},'',a.hash)
+   }else history.replaceState(history.state,'',a.hash)
+  }else if(location.hash!==a.hash){
+   history.pushState(null,'',a.hash)
+  }else history.replaceState(null,'',a.hash)
+  show(a.hash.split('/')[2])
+ })
+ reader.showDLite=show
+ if(dliteSections.includes(section))show(section)
 }

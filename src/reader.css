@@ -1,3 +1,4 @@
+.wide .readingNews.bilingual{max-width:none}
 .bilingual .paper{overflow:visible;min-width:0}
 .readerBar{display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;top:var(--h);z-index:4;background:var(--paper);padding:12px 0;border-bottom:1px solid var(--line);margin-top:-12px;margin-bottom:22px}
 .readerBar .newsMeta{margin:0;flex-wrap:wrap}

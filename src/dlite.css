@@ -1,34 +1,24 @@
-.dlTools,.dlInline{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
-.dlTools{padding:7px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
-.dlTools button,.dlInline button,.dlLessonBar button{display:flex;align-items:center;justify-content:center;gap:9px;border-radius:9px;font:600 14px/1.5 'Segoe UI','Microsoft YaHei',sans-serif;padding:10px 14px;transition:color .16s,background .16s,box-shadow .16s}
-.dlTools button{flex:1 1 auto;color:var(--ink)}
-.dlTools .icon:first-child,.dlInline .icon:first-child{color:var(--accent);width:18px;height:18px}
-.dlTools .icon:last-child,.dlInline .icon:last-child{width:14px;height:14px;color:var(--sub)}
-.dlTools button:hover,.dlTools button:focus-visible{background:var(--paper);box-shadow:0 2px 7px #17324b12;color:var(--accent)}
-.dlInline{margin:10px 0 24px}
-.dlInline button{padding:7px 12px;border:1px solid var(--line);color:var(--brand)}
-.dlInline button:hover{background:var(--bg);color:var(--accent)}
-html:has(.dlLesson[open]){overflow:hidden}
-dialog.dlLesson{inset:0;margin:auto;border:none;padding:0;max-width:none;max-height:none;width:min(1680px,96vw);height:94dvh;background:white;color:#192d44;border-radius:17px;overflow:hidden;color-scheme:light}
-dialog.dlLesson[open]{display:flex;flex-direction:column}
-.dlLesson::backdrop{background:#0a1a2cb3}
-.dlLesson iframe{width:100%;flex:1;min-height:0;border:0}
-.dlLessonBar,.dlLessonBar>div{display:flex;align-items:center;gap:6px}
-.dlLessonBar{padding:10px 16px;justify-content:space-between;border-bottom:1px solid #dce6ef}
-.dlLessonBar b{font-size:19px;letter-spacing:-.4px}
-.dlLessonBar button{white-space:nowrap;color:#495f76;padding:8px 14px}
-.dlLessonBar button:hover{background:#f1f5f9}
-.dlLessonBar button[aria-pressed=true]{color:#b2192a;background:#fdf0f1}
-.dlLessonBar button.dlClose{padding:9px;border-radius:50%;background:#f1f5f9}
-.dlLessonBar .dlClose:hover{color:#b2192a}
-@media(max-width:780px){
- .dlTools{gap:2px}
- .dlTools button{justify-content:start;width:100%;padding:10px}
- .dlTools .icon:last-child{margin-left:auto}
- dialog.dlLesson{width:100%;height:100dvh;border-radius:0}
- .dlLessonBar{padding:8px;gap:4px}
- .dlLessonBar b{display:none}
- .dlLessonBar>div{flex:1;gap:3px}
- .dlLessonBar button{font-size:12px;white-space:normal;padding:7px 4px;flex:1}
- .dlLessonBar button.dlClose{flex:none;padding:6px}
+.dlGuides{margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.docnav .dlGuides a{display:flex;align-items:center;gap:8px;line-height:1.45;transition:color .15s}
+.dlGuides .icon,.dlStudyHead .icon{height:16px;width:16px;flex:none}
+.docnav .dlGuides a:hover,.dlStudyHead a:hover{color:var(--accent)}
+.reading .dlStudy.panel{padding:0;min-width:0;overflow:hidden;min-height:calc(100dvh - var(--h) - 36px);align-self:start;overflow-anchor:none}
+.dlStudyHead{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:18px clamp(14px,2vw,26px)}
+.dlStudyHead h1{margin:0;font-size:clamp(17px,1.6vw,22px);line-height:1.45}
+.dlStudyHead a{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--brand)}
+.dlComponent{display:block;container-type:inline-size;color-scheme:light}
+.reading:has(.dlStudy)>[hidden]{display:none}
+@media(max-width:960px){
+ .docnav:has(.dlGuides){min-width:0;width:100%;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 15px}
+ .docnav .dlGuides{display:contents}
+ .docnav:has(.dlGuides) b{display:block;white-space:nowrap}
+ .dlGuides>div{display:flex;gap:17px;overflow-x:auto;scrollbar-width:thin}
+ .docnav .dlGuides a{padding:3px 0;gap:5px}
+ .dlStudy{width:100%}
+}
+@media(max-width:600px){
+ .dlGuides .icon{display:none}
+ .docnav:has(.dlGuides){font-size:12px;gap:7px 12px;padding:10px 12px}
+ .dlGuides>div{gap:12px}
+ .dlStudyHead{padding:13px 10px}
 }

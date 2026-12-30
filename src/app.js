@@ -288,10 +288,15 @@ function wirePaper(anchor,path=route){
  }
 
  wireShare()
+ const reading=$('.paper').closest('.reading')
  const hs=$$('.readingNews .excerpt,.paper h2')
  hs.forEach((h,i)=>{h.id='sect'+i})
  $('#anchors').innerHTML=hs.map((h,i)=>`<a href="#${path}/${i}">${h.matches('.excerpt')?'原文摘录':esc(h.textContent)}</a>`).join('')
  const update=()=>{
+   if(reading?.querySelector('.paper[hidden]')){
+     $$('#anchors a.active').forEach(a=>a.classList.remove('active'))
+     return
+   }
    const threshold=$('.readerBar')?.getBoundingClientRect().bottom+28||130
    let selected=Math.max(0,hs.filter(h=>h.getBoundingClientRect().top<threshold).length-1)
    if(scrollY>0&&scrollY+innerHeight>=document.documentElement.scrollHeight-2){
@@ -299,6 +304,7 @@ function wirePaper(anchor,path=route){
    }
    $$('#anchors a').forEach((a,i)=>a.classList.toggle('active',i===selected))
  }
+ if(reading)reading.updateChapter=update
  window.addEventListener('scroll',update);cleanup=()=>window.removeEventListener('scroll',update);update()
  $$('.paper a[href^="#"]').forEach(a=>{let id=a.getAttribute('href').slice(1);let target=document.getElementById(id);if(target&&$('.paper').contains(target)&&target.nextElementSibling?.tagName==='H2')a.href='#'+route+'/'+hs.indexOf(target.nextElementSibling)})
  $$('.paper pre').forEach(pre=>{let box=document.createElement('div');box.className='codewrap';pre.replaceWith(box);box.append(pre);let b=document.createElement('button');b.className='icbtn copy';b.ariaLabel='复制代码';b.innerHTML=ic('Copy');box.append(b);b.onclick=async()=>{try{await navigator.clipboard.writeText(pre.innerText);toast('代码已复制')}catch{window.getSelection().selectAllChildren(pre);toast('已选中代码，请按 Ctrl+C 复制')}}})
@@ -446,7 +452,14 @@ function render(){
  if(route==='home')wireHome(anchor)
  if($('.paper'))wirePaper(anchor)
 }
-window.addEventListener('hashchange',render)
+window.addEventListener('hashchange',()=>{
+ const reader=$('.bilingual .reading')
+ if(reader?.showDLite&&/^#frontier\/dlite(?:\/[^/]*)?$/.test(location.hash)){
+  reader.showDLite(location.hash.split('/')[2])
+  return
+ }
+ render()
+})
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu(true);if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();closeMenu();openFinder()}})
 $('#railShade').onclick=()=>closeMenu(true)
 smallScreen.addEventListener('change',()=>{closeMenu();revealRailLink()})
@@ -454,7 +467,7 @@ document.addEventListener('click',e=>{
  const a=e.target.closest('a')
  if(!a)return
  closeMenu()
- if(a.closest('#anchors')&&a.hash===location.hash&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
+ if(!e.defaultPrevented&&a.closest('#anchors')&&a.hash===location.hash&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
    e.preventDefault()
    document.getElementById('sect'+a.hash.split('/').pop())?.scrollIntoView()
  }
