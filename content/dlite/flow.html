@@ -1,0 +1,252 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DLite 图 3 · 无历史半自回归架构</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#11283e;background:white;font:16px/1.65 'Segoe UI','Microsoft YaHei',sans-serif}
+main{width:min(1060px,max(800px,calc((100svh - 214px)*1.71)),96%);margin:auto;padding:12px 0 32px}
+nav,section,header{display:flex;align-items:center;gap:5px}header{justify-content:space-between;flex-wrap:wrap;margin:0 0 10px}nav{background:#edf2f8;padding:4px;border-radius:12px}
+button,select,a{color:#405d79;cursor:pointer;font:inherit;font-size:14px;white-space:nowrap;border:0;border-radius:8px;background:none;padding:6px 12px;transition:background .16s,color .16s,transform .16s}
+a{text-decoration:none;color:#2059c5}a:hover{text-decoration:underline}button:hover,select:hover{color:#2059c5;background:#e5eefe}button:active{transform:scale(.96)}
+button[aria-pressed=true],#play{color:white;background:#163858;font-weight:bold}#play{background:#2059c5;width:67px}#play:hover{background:#1848a0}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #4375dc;outline-offset:2px}
+canvas{display:block;width:100%;height:auto;border-bottom:1px solid #dae4ed}.viewer{border:1px solid #dce5ee;border-radius:16px;overflow:hidden}
+section{padding:10px;flex-wrap:wrap}input{flex:1;min-width:85px;margin:0 8px;accent-color:#2059c5;cursor:pointer}output{font:14px 'Consolas',monospace;color:#516a81}
+#moments{display:flex;justify-content:space-between;padding:12px 0;gap:4px;flex-wrap:wrap}#moments button{padding:6px 9px}#moments b{font-size:12px;font-variant-numeric:tabular-nums;color:#2059c5;margin-right:6px}#moments .on{background:#e8f0ff;color:#2059c5}
+p{margin:6px 0 12px;color:#466078}strong{color:#132f49}h2{font-size:21px;margin:22px 0 10px}dl{display:grid;grid-template-columns:minmax(190px,28%) 1fr;margin:0 0 18px}dt,dd{padding:10px 0;margin:0;border-bottom:1px solid #e0e7ee}dt{font-weight:600}dd{color:#415f79}footer,footer a{font-size:13px;color:#5b7187;padding:0}
+@media(max-width:760px){main{width:98%}header{justify-content:center}nav{flex-wrap:wrap;justify-content:center}.viewer{overflow:auto}canvas{min-width:620px}section{position:sticky;left:0}header:after{content:"左右滑动查看完整画面";color:#516a81;font-size:12px}button,select,a{padding:5px 7px;font-size:13px}section{justify-content:center}input{order:-1;flex-basis:94%}#moments{justify-content:center}article,footer{padding:0 10px}dl{display:block}dt{border:0;padding-bottom:0}.viewer{border-radius:9px}}
+.expand{background:#f5f8fc;padding:15px 18px;border-radius:12px}.expand p{margin:10px 0 0}.expand button{border:1px solid #c3d3e4;margin:4px}summary{cursor:pointer;font-weight:bold}summary:hover{color:#2059c5}details{margin:20px 0}</style>
+<main>
+
+<header><nav aria-label="按原图区域跳转"><button>① 左下 · 主模型</button><button>② 右下 · 主干</button><button>③ 右上 · 预测头</button><button>④ 左上 · 验证</button></nav><button id="save">保存当前画面 ↓</button></header>
+<div class="viewer">
+<canvas width="2120" height="1240" aria-label="主模型从 The sky is 生成 blue，DLite 并行计算三份特征，依次预测 and the sun，主模型接受 and the，并把第三个词改为 clouds。"></canvas>
+<section aria-label="播放控制"><button id="play">暂停</button><button id="prev">上一步</button><button id="next">下一步</button><input type="range" aria-label="播放位置" step="0.01" min="0" max="24" value="0"><output>0.0 / 24 s</output><select aria-label="播放速度"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select><button id="replay">重播</button></section></div>
+
+<div id="moments"><button>读前文</button><button>交给草稿模型</button><button>填占位符</button><button>同时得到 h</button><button>猜第一个词</button><button>利用前词</button><button>草稿完成</button><button>比较结果</button><button>下一轮</button></div>
+<article>
+<p><strong>沿着原图逆时针看。</strong> 点击顶部任一区域，画面会暂停在该步的结果。按「播放」继续，或用「下一步」观察每个词怎样产生。</p>
+<h2>既然「无历史」，怎么知道在说天空？</h2>
+<p>把前文换成 <b>The car is</b>，主模型也可能接出 <b>blue</b>。两句最后一个词一样，可前一句在说天空，后一句在说车。主模型传来的隐藏状态会随前文变化，DLite 因此能利用这些线索来续写。它省下的是草稿侧那份随对话增长的历史 KV 缓存。</p>
+<h2>为什么「半自回归」还能同时算三个位置？</h2>
+<p>先看第②步的 <b>h₁、h₂、h₃</b>。它们是三份中间特征，尚未选出具体的词。到了第③步，轻量预测头先选 <b>and</b>，再结合 and 的信息选 <b>the</b>，最后利用 and the 的信息选 <b>sun</b>。每次只更新一小份本轮状态，草稿主干只需运行一次。</p>
+<h2>左上角的蓝色方格怎么读？</h2>
+<div class="expand">点一行，在图中查看它能看到的范围<br>
+<button data-row="0">第1行 · blue</button><button data-row="1">第2行 · and</button><button data-row="2">第3行 · the</button><button data-row="3">第4行 · sun</button>
+<p id="readout" aria-live="polite">每行从左向右读。P 代表已经缓存的 The sky is。蓝格表示可读取，灰格表示被遮住。四行可以同时计算。</p></div>
+<details><summary>图中其他英文和符号</summary>
+<dl><dt>Target Model Prefill</dt><dd>预填充。主模型首次处理输入，建立历史缓存，并为选出第一个新词提供分数。</dd>
+<dt>Anchor Token · x₀</dt><dd>主模型已确定的起点 blue。下一轮起点换成 clouds。</dd>
+<dt>Hidden States / Layer ID</dt><dd>主模型处理前文时生成的数值向量，以及它们所在的网络层编号。</dd>
+<dt>Depth Embedding</dt><dd>给向量加上可学习的来源标记，让草稿模型区分来自不同层的特征。</dd>
+<dt>Draft Placeholder</dt><dd>待预测的空位。这里 K = 3，所以放入三个 &lt;mask&gt;。模型还没看到这三个位置的答案。</dd>
+<dt>Token Embedding</dt><dd>把锚点和占位符转换为网络能计算的向量。</dd>
+<dt>Local Position ID</dt><dd>只按当前块编号。图中主模型特征和锚点都记为 0，三个空位依次记为 1、2、3。</dd>
+<dt>Q / KV Projection</dt><dd>把向量转换成注意力所用的查询、键和值。查询与键匹配，决定从各个值中提取多少信息。DLite 仍计算当前块的 K 和 V，无需跨轮保存历史 KV。</dd>
+<dt>Bidirectional Attention</dt><dd>双向注意力。在草稿主干里，空位可以彼此交换信息，此时都还没有具体的候选词。</dd>
+<dt>Feed-Forward Network</dt><dd>前馈网络。进一步加工各个位置的特征。</dd>
+<dt>Sequential Head</dt><dd>顺序预测头。图里三个方框表示依次预测三个位置，它们之间的箭头传递本轮已选词的信息。</dd>
+<dt>Causal attention mask</dt><dd>因果注意力掩码。主模型检查候选时，每个位置只能看到自己和此前的内容。</dd></dl></details>
+<p>blue 来自论文原图。之后的词是为讲解而设的例子，每个英文单词按一个词元演示，验证按最高分选词。使用随机采样时会按概率规则决定是否接受。</p>
+</article>
+<footer>根据 Jiaming Xu 等人的 <a href="https://arxiv.org/html/2610.23787v1#S4.SS1" target="_blank" rel="noopener">DLite 第 4.1 节及图 3</a> 改绘。新增中文说明、示例和动画。图解采用 <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 许可。</footer></main>
+<script>
+let chosen=-1
+const W=1060,H=620,D=24
+function paint(ctx,m,t){
+ const ink='#11283e',subtle='#52667a',line='#d9e3ec',blue='#2059c5',sky='#e8f0ff',orange='#b8570a',sand='#fff0dc',green='#08785d',mint='#def5ed',red='#c63143',pink='#ffebee',slate='#edf2f6',white='#ffffff'
+ const clamp=x=>Math.max(0,Math.min(1,x)),smooth=x=>{let n=clamp(x);return n*n*(3-2*n)}
+ function box(x,y,w,h,c,r=10,stroke){
+   ctx.beginPath();ctx.roundRect(x,y,w,h,r)
+   ctx.fillStyle=c;ctx.fill()
+   if(stroke){ctx.lineWidth=1.4;ctx.strokeStyle=stroke;ctx.stroke()}
+ }
+ function txt(s,x,y,size=20,c=ink,bold=false,align='left',limit=W){
+   ctx.font=(bold?'bold ':'normal ')+size+'px "Segoe UI","Microsoft YaHei",sans-serif'
+   ctx.textBaseline='middle';ctx.textAlign=align;ctx.fillStyle=c;ctx.fillText(s,x,y,limit)
+ }
+ function mid(s,x,y,size=20,c=ink,b=false,w){txt(s,x,y,size,c,b,'center',w)}
+ function path(x,y,X,Y,c=line,l=2,dash=[]){
+   ctx.beginPath();ctx.setLineDash(dash);ctx.moveTo(x,y);ctx.lineTo(X,Y)
+   ctx.strokeStyle=c;ctx.lineWidth=l;ctx.stroke();ctx.setLineDash([])
+ }
+ function arrow(x,y,X,Y,c=subtle,l=2){
+   const angle=Math.atan2(Y-y,X-x)
+   path(x,y,X,Y,c,l)
+   for(const a of [angle+0.65,angle-0.65])path(X,Y,X-Math.cos(a)*7,Y-Math.sin(a)*7,c,l)
+ }
+ function pulse(x,y,X,Y,p,c){
+   if(p<=0||p>=1)return
+   const cx=x+(X-x)*p,cy=y+(Y-y)*p
+   box(cx-5,cy-5,10,10,c,5)
+ }
+ function pill(s,x,y,w,bg,fg){
+   box(x,y,w,32,bg,8);mid(s,x+w/2,y+16,17,fg,true)
+ }
+
+ const purple='#7545a6',lav='#f0e9fb',step=t<4.6?0:t<10.6?1:t<16.8?2:3
+ const sub=['₁','₂','₃'],words=['and','the','sun']
+ const titles=['主模型读完前文，给出起点 blue','草稿主干同时计算三个位置','轻量预测头依次选出三个词','主模型一次检查整段草稿']
+ const where=['左下角','右下角','右上方','左上角']
+ function block(label,x,y,w,h,bg,c,size=21){
+  box(x-w/2,y-h/2,w,h,bg,9);mid(label,x,y,size,c,true,w-10)
+ }
+ function flow(x,y,X,Y,start,c=blue,dur=.65){
+  arrow(x,y,X,Y,t>=start?c:line);pulse(x,y,X,Y,smooth((t-start)/dur),c)
+ }
+ function note(a,b){
+  box(28,488,1004,100,'#e8f0f8',12)
+  txt(a,48,518,23,ink,true,'left',960)
+  txt(b,48,558,19,subtle,false,'left',960)
+ }
+ box(0,0,W,H,'#f6f9fc',0);box(0,0,W,5,line,0);box(0,0,Math.max(1,W*t/D),5,blue,0)
+ txt('DraftLab    /    DLite   图 3',30,35,18,blue,true)
+ txt(titles[step],30,84,30,ink,true)
+ const labels=['预填充','并行计算','顺序出词','并行验证']
+ labels.forEach((s,i)=>{
+  const x=563+119*i
+  block((i+1)+'  '+s,x+51,40,111,38,step===i?ink:slate,step===i?white:subtle,17)
+ })
+ txt('对应原图'+where[step],1027,85,17,subtle,false,'right')
+ box(28,122,1004,350,white,14,line)
+ if(step===0){
+  mid('输入文本',144,192,18,subtle,true)
+  block('The sky is',144,286,186,70,sky,blue,27)
+  flow(242,286,322,286,.2)
+  box(332,168,243,244,sky,14)
+  mid('主模型',453,204,23,blue,true)
+  for(let i=0;i<4;i++){
+   const x=353+53*i
+   box(x,243,42,92,t>=.9+.18*i?blue:white,7)
+   mid(['1','2','…','M'][i],x+21,289,18,t>=.9+.18*i?white:blue,true)
+  }
+  mid('逐层处理前文',453,372,18,subtle)
+  const out=['历史 KV 缓存 P','多层隐藏状态','锚点  blue'],hint=['留在主模型，验证时复用','传给草稿模型，提供前文信息','传给草稿模型，作为起点']
+  out.forEach((v,i)=>{
+   const y=182+i*107,c=[blue,purple,green][i],a=1.45+i*.55,ok=t>=a+.45
+   flow(579,242+i*44,700,y,a,c,.45)
+   block(v,858,y,274,46,ok?[sky,lav,mint][i]:slate,ok?c:subtle)
+   if(ok)mid(hint[i],858,y+39,17,subtle)
+  })
+  note('主模型保留自己的历史，同时交给 DLite 两样东西。','blue 告诉它从哪个词接着写。隐藏状态是主模型读完前文后得到的数值特征。')
+ }else if(step===1){
+  const xs=[165,245,325,453,620,766,912]
+  mid('主模型特征 + 层编号信息',245,153,18,purple,true)
+  mid('锚点',453,153,18,blue,true)
+  mid('三个空位，尚未填入任何词',766,153,18,orange,true)
+  xs.forEach((x,i)=>{
+    const on=t>=4.6+i*.13
+    block(i<3?'特征 '+(i+1):i===3?'blue':'<mask>',x,202,i<3?73:112,48,on?(i<3?lav:i===3?sky:sand):slate,on?(i<3?purple:i===3?blue:orange):subtle,i<3?16:21)
+    mid(String(Math.max(0,i-3)),x,247,17,subtle,true)
+    flow(x,263,x,293,5.6,i<3?purple:i===3?blue:orange)
+  })
+  txt('位置',48,247,16,subtle)
+  const busy=t>=6.2&&t<7.8
+  block('双向注意力  +  前馈网络     ·     草稿主干只运行一次',530,327,936,60,busy?blue:sky,busy?white:blue,22)
+  if(busy)box(78,348,904*smooth((t-6.2)/1.6)+1,3,white,1)
+  txt('三个位置同时得到中间特征',85,420,21,ink,true)
+  for(let i=0;i<3;i++){
+   const x=xs[i+4]
+   flow(x,359,x,390,7.8)
+   block(t>=8.4?'h'+sub[i]:'···',x,420,112,50,t>=8.4?sky:slate,blue,24)
+  }
+  if(t<6.6)note('把 blue 后面的三个位置先留空。','本轮从 blue 的位置 0 开始，三个空位的编号是 1、2、3。紫色特征来自不同层，位置均记作 0。')
+  else note('三个空位可以互相看，因为里面还没有答案。','主干一起算出 h₁、h₂、h₃。它们是用来选词的向量。DLite 无需保存过去各轮的草稿 KV。')
+ }else if(step===2){
+  const k=t<12?0:t<13.6?1:t<15.2?2:3
+  txt('并行算好',58,180,19,subtle,true)
+  txt('顺序预测',58,289,19,subtle,true)
+  txt('候选词',58,413,19,subtle,true)
+  for(let i=0;i<3;i++){
+   const x=302+288*i,due=12+i*1.6,active=t>=due-1.4&&t<due
+   block('h'+sub[i],x,180,138,48,sky,blue,24)
+   flow(x,206,x,253,due-1.4,blue,.75)
+   block('预测头 '+(i+1),x,289,152,60,active?orange:sand,active?white:orange)
+   if(i<2){
+     flow(x+80,289,x+208,289,due,orange,.8)
+     mid(i===0?'记住 and':'记住 and the',x+144,263,16,t>=due?orange:subtle,true)
+   }
+   flow(x,321,x,379,due-.65,orange)
+   block('d'+sub[i]+'   '+(k>i?words[i]:'?'),x,413,162,56,k>i?mint:slate,k>i?green:subtle,24)
+  }
+  note(['先用第一个位置的特征 h₁，选出 blue 后面的词。','有了 and，第二个预测头就可以结合 h₂ 继续选词。','第三个预测头同时利用 h₃ 和前面两个词的信息。','草稿给出了 and the sun，还要交给主模型检查。'][k],
+  '这就是「半自回归」的分工。计算量大的主干并行算特征，轻量预测头按顺序传递本轮已选词的信息。')
+ }else{
+  const reveal=t>=19,fix=t>=21.2
+  const columns=['P','blue','and','the','sun']
+  txt('因果掩码',58,158,20,ink,true)
+  txt('蓝色可见，灰色不可见',193,158,16,subtle)
+  for(let j=0;j<5;j++)mid(columns[j],163+j*61,203,17,subtle,true)
+  for(let i=0;i<4;i++){
+   const y=246+55*i
+   if(chosen===i)box(43,y-25,406,50,'#d6f4e7',8,green)
+   txt(columns[i+1],62,y,19,ink,true)
+   for(let j=0;j<5;j++)box(137+j*61,y-19,52,38,j<=i+1?(chosen===i?green:t<17.4||chosen>=0?sky:blue):slate,5)
+  }
+  path(458,148,458,446,line)
+  const cols=[553,699,827,950]
+  ;['读到','草稿猜词','主模型选词','结果'].forEach((s,j)=>mid(s,cols[j],202,17,subtle,true))
+  txt('一次前向计算，同时比较',490,158,20,ink,true)
+  for(let i=0;i<3;i++){
+   const y=246+55*i
+   mid(columns[i+1],cols[0],y,20,blue,true)
+   mid(words[i],cols[1],y,21,ink,true)
+   block(reveal?['and','the','clouds'][i]:'···',cols[2],y,107,40,reveal?sky:slate,blue,19)
+   if(reveal)block(i<2?'接受':'拒绝',cols[3],y,92,40,i<2?mint:pink,i<2?green:red,17)
+   else pulse(756,y,880,y,(t-16.8)/2.2,blue)
+  }
+  if(fix)block('The sky is blue and the clouds',744,414,490,53,mint,green,23)
+  else mid('读到 blue，就能判断它后面该接什么。',741,415,18,subtle)
+  if(chosen>=0)note('查看第 '+(chosen+1)+' 行，绿色格子是这个位置能读取的内容。',el('#readout').textContent)
+  else if(!reveal)note('对照左边第一行，预测 and 时只能看到前文 P 和 blue。','主模型同时检查多个位置。每一行只能看见它自己和左边的内容，不能偷看要预测的词。')
+  else if(!fix)note('假设主模型在 the 后选了 clouds，草稿却猜了 sun。','这里用每次选最高分词的方式演示。前两个候选一致，第三个位置出现分歧。')
+  else note('保留 and the，主模型补上 clouds，作为下一轮的新锚点。','主模型继续维护历史。草稿模型重新接收最新特征和锚点，下一轮的局部位置又从 0 开始。')
+ }
+ txt('Jiaming Xu 等  ·  DLite 图 3 改绘  ·  arXiv 2610.23787v1  ·  CC BY 4.0',30,606,13,subtle)
+ txt('续写为教学示例，动画时长不代表实际速度',1030,606,13,subtle,false,'right')
+}
+const el=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s)),cx=el('canvas').getContext('2d')
+cx.scale(2,2)
+const points=[0,3.7,6.3,9,12.3,14,16,20,22],tabs=all('nav button'),mom=all('#moments button'),bar=el('input'),playBtn=el('#play'),speed=el('select')
+let mode=0,time=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,last=performance.now()
+function drawFrame(){
+ const current=time<4.6?0:time<10.6?1:time<16.8?2:3
+ if(current!==mode){mode=current;tabs.forEach((b,k)=>b.setAttribute('aria-pressed',String(k===mode)))}
+ paint(cx,0,time)
+ bar.value=time
+ el('output').value=time.toFixed(1)+' / 24 s'
+ const idx=points.filter(x=>x<=time).length-1
+ mom.forEach((b,i)=>b.classList.toggle('on',i===idx))
+}
+function selectMode(i){jump([3.7,9,16,20][i])}
+function setPlay(go){
+ if(chosen!==-1){chosen=-1;el('#readout').textContent='蓝格表示可以读取的位置，灰格表示无法读取的位置。点击上方任一行查看。';all('[data-row]').forEach(b=>b.setAttribute('aria-pressed','false'))}
+ playing=go;last=performance.now();playBtn.textContent=go?'暂停':'播放'
+ if(go&&time>=D)time=0
+ drawFrame()
+}
+function jump(t){time=t;setPlay(false)}
+tabs.forEach((b,i)=>b.onclick=()=>selectMode(i))
+mom.forEach((b,i)=>b.onclick=()=>jump(points[i]))
+playBtn.onclick=()=>setPlay(!playing)
+el('#replay').onclick=()=>{time=0;setPlay(true)}
+el('#prev').onclick=()=>jump(points.slice().reverse().find(a=>a<time-.05)??0)
+el('#next').onclick=()=>jump(points.find(a=>a>time+.05)??D)
+bar.oninput=()=>jump(+bar.value)
+function tick(now){
+ if(playing&&now-last>=30){
+  time=(time+Math.min(125,now-last)*Number(speed.value)/1000)%D
+  last=now;drawFrame()
+ }
+ requestAnimationFrame(tick)
+}
+all('[data-row]').forEach((b,i)=>b.onclick=()=>{
+ jump(20);chosen=i;b.setAttribute('aria-pressed','true')
+ el('#readout').textContent=['看到 The sky is blue，判断下一个词是否为 and。它还看不到 and。','看到 The sky is blue and，判断下一个词是否为 the。','看到 The sky is blue and the，主模型更倾向 clouds，因而拒绝 sun。','这一行读到 sun，预测的是 sun 后面的词。如果全部候选通过，就可以用上它。本例中 sun 已被拒绝，这一行的预测也随之作废。'][i]
+ drawFrame();el('.viewer').scrollIntoView({block:'center',behavior:'smooth'})
+})
+mode=-1;setPlay(playing);requestAnimationFrame(tick)
+el('#save').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=el('canvas').toDataURL()
+ a.download='DLite-flow.png'
+ a.click()
+}
+</script></html>

@@ -1,0 +1,248 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DLite 图 2 · 四种起草方式的逐步演示</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#11283e;background:white;font:16px/1.65 'Segoe UI','Microsoft YaHei',sans-serif}
+main{width:min(1060px,max(800px,calc((100svh - 214px)*1.71)),96%);margin:auto;padding:12px 0 32px}
+nav,section,header{display:flex;align-items:center;gap:5px}header{justify-content:space-between;flex-wrap:wrap;margin:0 0 10px}nav{background:#edf2f8;padding:4px;border-radius:12px}
+button,select,a{color:#405d79;cursor:pointer;font:inherit;font-size:14px;white-space:nowrap;border:0;border-radius:8px;background:none;padding:6px 12px;transition:background .16s,color .16s,transform .16s}
+a{text-decoration:none;color:#2059c5}a:hover{text-decoration:underline}button:hover,select:hover{color:#2059c5;background:#e5eefe}button:active{transform:scale(.96)}
+button[aria-pressed=true],#play{color:white;background:#163858;font-weight:bold}#play{background:#2059c5;width:67px}#play:hover{background:#1848a0}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #4375dc;outline-offset:2px}
+canvas{display:block;width:100%;height:auto;border-bottom:1px solid #dae4ed}.viewer{border:1px solid #dce5ee;border-radius:16px;overflow:hidden}
+section{padding:10px;flex-wrap:wrap}input{flex:1;min-width:85px;margin:0 8px;accent-color:#2059c5;cursor:pointer}output{font:14px 'Consolas',monospace;color:#516a81}
+#moments{display:flex;justify-content:space-between;padding:12px 0;gap:4px;flex-wrap:wrap}#moments button{padding:6px 9px}#moments b{font-size:12px;font-variant-numeric:tabular-nums;color:#2059c5;margin-right:6px}#moments .on{background:#e8f0ff;color:#2059c5}
+p{margin:6px 0 12px;color:#466078}strong{color:#132f49}h2{font-size:21px;margin:22px 0 10px}dl{display:grid;grid-template-columns:minmax(190px,28%) 1fr;margin:0 0 18px}dt,dd{padding:10px 0;margin:0;border-bottom:1px solid #e0e7ee}dt{font-weight:600}dd{color:#415f79}footer,footer a{font-size:13px;color:#5b7187;padding:0}
+@media(max-width:760px){main{width:98%}header{justify-content:center}nav{flex-wrap:wrap;justify-content:center}.viewer{overflow:auto}canvas{min-width:620px}section{position:sticky;left:0}header:after{content:"左右滑动查看完整画面";color:#516a81;font-size:12px}button,select,a{padding:5px 7px;font-size:13px}section{justify-content:center}input{order:-1;flex-basis:94%}#moments{justify-content:center}article,footer{padding:0 10px}dl{display:block}dt{border:0;padding-bottom:0}.viewer{border-radius:9px}}
+</style>
+<main>
+<header><nav aria-label="选择起草方式"><button>四种对照</button><button>(b) 自回归</button><button>(c) 并行</button><button>(d) 半自回归</button><button>(e) DLite</button></nav><button id="save">保存当前画面 ↓</button></header>
+<div class="viewer">
+<canvas width="2120" height="1240" aria-label="按顺序列出一周七天。动画演示四种方式如何从周一开始预测四个候选，以及主模型如何验证。"></canvas>
+<section aria-label="播放控制"><button id="play">暂停</button><button id="prev">上一步</button><button id="next">下一步</button><input type="range" aria-label="播放位置" step="0.01" min="0" max="16" value="0"><output>0.0 / 16 s</output><select aria-label="播放速度"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select><button id="replay">重播</button></section></div>
+<div id="moments"><button><b>0.0s</b>起点</button><button><b>3.2s</b>历史变长</button><button><b>5.1s</b>主干算完一次</button><button><b>8.2s</b>继续起草</button><button><b>11.6s</b>验证</button><button><b>13.8s</b>纠错</button></div>
+<article>
+<p><strong>先点「5.1s 主干算完一次」</strong>，再切换上方四种方法，画面会停在同一时刻。注意哪些位置已经有词，哪些只有特征 h。点击「下一步」观察后续变化。</p>
+<h2>读图时，先看两处差别</h2>
+<p><strong>第一处看箭头。</strong>自回归每猜一个词就要再跑一次草稿主干。并行方式同时给出四个词，预测「周三」时用不上刚猜出的「周二」。半自回归先一起算出四份特征，再让轻量预测头依次出词，这样后一个位置就可以用上前面的结果。</p>
+<p><strong>第二处看左边的色块。</strong>对比 (d) 和 (e)，两者出词顺序相同。随着对话变长，(d) 的草稿模型要读取越来越长的历史缓存，DLite 只取主模型提供的固定范围特征。主模型仍会利用完整历史。这里说的计算量稳定，只针对草稿侧读取历史的部分。</p>
+<h2>原图里的英文</h2>
+<dl>
+<dt>Target Features + Anchor</dt><dd>主模型提供的上下文特征和最近确认的词。本轮从「周一」开始，纠错后下一轮从「周四」开始。</dd>
+<dt>Draft backbone</dt><dd>草稿模型的主干网络，负责主要计算。看每个分图左侧的计数，就知道它运行了几次。</dd>
+<dt>Head · hᵢ · dᵢ</dt><dd>Head 是预测头。hᵢ 是第 i 个位置的中间特征，dᵢ 是该位置给出的候选词。例如 h₁ 用来预测 d₁「周二」。</dd>
+<dt>Full Historical KV</dt><dd>保存以往各位置的键和值，供注意力计算读取。原图绿色叉号表示 DLite 省去了草稿模型自己的这份完整缓存。</dd>
+<dt>Fixed Local Context</dt><dd>草稿模型看到的局部范围固定。色块只表示范围变化，数量不代表实际窗口大小。</dd>
+</dl>
+<p>为便于比较，四种方法都故意把第三个词猜成「周日」。这里按主模型确定性选词演示，遇到第一个错误就截断，后面的「周五」也要重新预测。真实分词、候选数量和运行时间会因配置而异。</p>
+</article>
+<footer>据 Jiaming Xu 等人的 <a href="https://arxiv.org/abs/2610.23787v1" target="_blank" rel="noopener">DLite 图 2</a> 改绘，新增中文示例与分步动画。图解采用 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> 许可。</footer>
+</main>
+<script>
+const modes=['四种方式对照','自回归','并行','半自回归','DLite']
+const en=['FIG. 02','(b)  Autoregressive','(c)  Parallel','(d)  Semi-autoregressive','(e)  Ours']
+const names=['','自回归','并行','半自回归','DLite']
+const tips=['','每出一个词，都要再跑一次草稿主干。','主干一次给出四个候选，后一个位置不等前一个词。','主干一次算出四份特征，轻量预测头再依次出词。','同样先并行、再顺序。历史信息由主模型提供。']
+const tokens=['周二','周三','周日','周五'], sub=['₁','₂','₃','₄']
+const W=1060,H=620,D=16
+function paint(ctx,m,t){
+ const ink='#11283e',subtle='#52667a',line='#d9e3ec',blue='#2059c5',sky='#e8f0ff',orange='#b8570a',sand='#fff0dc',green='#08785d',mint='#def5ed',red='#c63143',pink='#ffebee',slate='#edf2f6',white='#ffffff'
+ const clamp=x=>Math.max(0,Math.min(1,x)),smooth=x=>{let n=clamp(x);return n*n*(3-2*n)}
+ function box(x,y,w,h,c,r=10,stroke){
+   ctx.beginPath();ctx.roundRect(x,y,w,h,r)
+   ctx.fillStyle=c;ctx.fill()
+   if(stroke){ctx.lineWidth=1.4;ctx.strokeStyle=stroke;ctx.stroke()}
+ }
+ function txt(s,x,y,size=20,c=ink,bold=false,align='left',limit=W){
+   ctx.font=(bold?'bold ':'normal ')+size+'px "Segoe UI","Microsoft YaHei",sans-serif'
+   ctx.textBaseline='middle';ctx.textAlign=align;ctx.fillStyle=c;ctx.fillText(s,x,y,limit)
+ }
+ function mid(s,x,y,size=20,c=ink,b=false,w){txt(s,x,y,size,c,b,'center',w)}
+ function path(x,y,X,Y,c=line,l=2,dash=[]){
+   ctx.beginPath();ctx.setLineDash(dash);ctx.moveTo(x,y);ctx.lineTo(X,Y)
+   ctx.strokeStyle=c;ctx.lineWidth=l;ctx.stroke();ctx.setLineDash([])
+ }
+ function arrow(x,y,X,Y,c=subtle,l=2){
+   const angle=Math.atan2(Y-y,X-x)
+   path(x,y,X,Y,c,l)
+   for(const a of [angle+0.65,angle-0.65])path(X,Y,X-Math.cos(a)*7,Y-Math.sin(a)*7,c,l)
+ }
+ function pulse(x,y,X,Y,p,c){
+   if(p<=0||p>=1)return
+   const cx=x+(X-x)*p,cy=y+(Y-y)*p
+   box(cx-5,cy-5,10,10,c,5)
+ }
+ function pill(s,x,y,w,bg,fg){
+   box(x,y,w,32,bg,8);mid(s,x+w/2,y+16,17,fg,true)
+ }
+ function history(i,x,y,tile,gap,n,height){
+   const count=i===4?4:n,c=i===4?green:blue
+   for(let j=0;j<12;j++){
+    const xx=x+j*(tile+gap)
+    if(j<count)box(xx,y,tile,height,c,3)
+    else if(i!==4)box(xx,y,tile,height,'#e3eaf2',3)
+   }
+ }
+ const n=4+Math.round(8*smooth((t-1.45)/1.65))
+ const verify=t>=11.25,fix=t>=13.3
+ const stage=t<3.5?0:t<11.25?1:t<13.3?2:3
+ const stem=['读上下文','生成草稿','主模型验证','下一轮']
+ const xx=j=>[526,668,810,952][j]
+ const when=(i,j)=>i===1?4.9+j*1.7:i===2?4.9:5.85+j*1.4
+ const completed=i=>tokens.filter((_,j)=>t>=when(i,j)).length
+ function tileAt(i,j,x,y,w,h){
+   const done=t>=when(i,j),feat=!m&&i>=3&&t>=4.9
+   const due=when(i,j)-t,hot=!done&&due<.7&&t>=3.5
+   let fg=done?ink:feat?blue:subtle,bg=done?sky:feat?'#edf4ff':'#f6f8fb',abbr=done?tokens[j]:feat?'h'+sub[j]:'· · ·'
+   if(hot){fg=i>=3?orange:blue;bg=i>=3?sand:sky}
+   if(verify){
+     fg=j<2?green:j===2?red:'#8794a1';bg=j<2?mint:j===2?pink:slate
+     if(fix&&j===2){abbr='周四';fg=blue;bg=sky}
+   }
+   const bump=done&&!verify?Math.max(0,1-(t-when(i,j))/.3):0
+   y-=3*bump
+   box(x-w/2,y-h/2,w,h,bg,9,hot?fg:verify&&j===2?(fix?blue:'#f3bcc3'):done&&!verify?'#c1d6f6':null)
+   mid(abbr,x,y,h>49?26:22,fg,done||feat)
+   if(verify&&j===3)path(x-27,y,x+27,y,'#8794a1',2)
+ }
+ function chain(i,j,x,X,y){
+   if(i===2||verify)return
+   const c=i===1?blue:orange
+   arrow(x,y,X,y,t>=when(i,j)?c:line,2)
+   pulse(x,y,X,y,smooth((t-when(i,j))/.65),c)
+ }
+ box(0,0,W,H,'#f6f9fc',0)
+ box(0,0,W,5,'#dbe5ef',0);box(0,0,Math.max(1,W*t/D),5,blue,0)
+ txt('DraftLab',32,32,18,blue,true);path(125,22,125,42,line);txt('DLite   /   图 2   ·   '+en[m],141,32,16,subtle,true)
+ txt(m?(m===4?'DLite 局部起草':names[m]+'起草'):'四种方式，怎样起草后面四个词？',32,76,32,ink,true)
+ stem.forEach((s,j)=>{const x=594+j*109
+   if(j===stage)pill(s,x,41,102,ink,white)
+   else mid(s,x+51,57,16,subtle)
+ })
+ const title=t<1.45?'主模型已给出「周一」':t<3.5?'先看历史变长时，草稿端要读什么':t<4.9?'草稿主干开始计算':t<11.25?'四个位置如何得到候选词':!fix?'主模型并行检查四个候选':'把「周四」作为下一轮的起点'
+ box(30,110,1000,56,white,12,line)
+ txt('任务',48,138,17,subtle,true);txt('按顺序列出一周七天',105,138,21,ink,true)
+ path(327,123,327,153,line)
+ txt('锚点',350,138,17,subtle,true);pill('周一',405,122,72,sky,blue)
+ arrow(493,138,521,138,subtle)
+ txt(title,542,138,19,ink,true)
+ const bg=verify?(fix?blue:green):ink
+ function note(a,b){
+  box(30,507,1000,86,'#eaf0f8',12)
+  box(30,522,4,56,bg,2)
+  txt(a,52,533,22,bg,true,'left',956)
+  txt(b,52,568,19,subtle,false,'left',956)
+ }
+ if(!m){
+   txt('起草方式',47,195,17,subtle,true)
+   txt('草稿端读取的上下文',208,195,17,subtle,true)
+   for(let j=0;j<4;j++)mid('d'+sub[j],xx(j),195,18,subtle,true)
+   for(let i=1;i<=4;i++){
+     let y=248+(i-1)*68
+     box(30,y-30,1000,60,white,10,line)
+     txt('('+String.fromCharCode(97+i)+')',46,y,17,subtle);txt(names[i],83,y,21,ink,true)
+     history(i,208,y-10,13,4,n,20)
+     if(i===4)txt('局部特征',291,y,16,green,true)
+     for(let j=0;j<4;j++){
+       tileAt(i,j,xx(j),y,102,42)
+       if(j<3)chain(i,j,xx(j)+55,xx(j+1)-55,y)
+     }
+   }
+   if(t<3.5)note('对话越来越长，先看左侧的色块。','前三种方法的草稿历史缓存会增长。DLite 只读主模型提供的局部特征。')
+   else if(t<4.9)note('同一个起点，四种起草方式。','右侧 d₁ 到 d₄ 是四个待预测的位置。四行只比较计算顺序，不代表实测耗时。')
+   else if(t<7.1)note('主干算一次，得到的东西不同。','自回归只得到第一个词，并行得到四个词。下面两行先得到四份特征 h，再逐个出词。')
+   else if(t<11.25)note('蓝箭头表示还要跑主干，橙箭头只经过轻量预测头。','半自回归和 DLite 都能利用前面的草稿词。DLite 还省去了草稿侧完整历史缓存。')
+   else if(!fix)note('四行都假设第三个词猜错。','「周二、周三」连续通过。「周日」被拒绝，后面的「周五」即使猜对也要丢弃。')
+   else note('主模型补上「周四」，本轮共推进三个词。','从新锚点「周四」继续起草。主模型始终保留自己的历史缓存。')
+ }else{
+   box(30,182,1000,308,white,14,line)
+   txt('草稿端的输入',52,216,20,ink,true)
+   const local=m===4
+   history(m,53,250,17,5,n,30)
+   txt(local?'固定范围的局部特征':'完整历史 KV 缓存',52,307,19,local?green:blue,true)
+   txt(local?'主模型负责理解长历史':'对话越长，缓存越长',52,340,18,subtle)
+   path(52,366,323,366,line,1.4)
+   txt('本轮草稿主干',52,396,17,subtle,true)
+   const passes=t<3.5?0:m===1?Math.min(4,Math.floor((t-3.5)/1.7)+1):1
+   for(let k=0;k<4;k++)box(52+k*44,424,37,20,k<passes?blue:slate,4)
+   txt(passes+' 次',243,434,21,blue,true)
+   path(348,206,348,464,line,1.4)
+   arrow(371,259,415,259,local?green:blue,2.5)
+   pulse(371,259,415,259,(t-3.36)/.5,local?green:blue)
+   const seq=m>=3,active=m===1?Math.min(3,Math.max(0,Math.floor((t-3.5)/1.7))):0
+   const running=t>=3.5&&t<(m===1?10:4.9)
+   box(435,207,575,60,running?blue:sky,10)
+   mid(m===1?'草稿主干   ·   每次算一个位置':'草稿主干   ·   同时算四个位置',722,237,21,running?white:blue,true)
+   for(let j=0;j<4;j++){
+     const x=xx(j)-17,ready=t>=when(m,j)
+     const pulseTime=m===1?when(m,j)-1.4:3.5
+     const lit=t>=pulseTime&&(m!==1||active===j||ready)
+     arrow(x,268,x,seq?296:361,lit?blue:line)
+     pulse(x,271,x,seq?294:359,smooth((t-pulseTime)/1.35),blue)
+     if(seq){
+       box(x-50,300,100,37,t>=4.9?sky:slate,7)
+       mid('h'+sub[j],x,318,20,t>=4.9?blue:subtle,true)
+       arrow(x,338,x,362,ready?orange:line)
+       pulse(x,338,x,362,smooth((t-when(m,j)+.7)/.66),orange)
+     }
+     if(!seq)mid('d'+sub[j],x-24,317,17,lit?blue:subtle,true)
+     tileAt(m,j,x,396,100,54)
+     if(j<3)chain(m,j,x+54,x+88,396)
+     mid(verify?['接受','接受',fix?'主模型补词':'拒绝','丢弃'][j]:seq?'预测头 '+(j+1):m===1?'第 '+(j+1)+' 次':'同时输出',x,452,17,verify?(j<2?green:j===2?(fix?blue:red):subtle):seq?orange:subtle,true)
+   }
+   if(t<3.5)note(tips[m],local?'草稿模型不存完整历史 KV。需要的历史信息，已经包含在主模型的特征中。':'蓝色方块表示草稿侧保存的历史信息。锚点是主模型已经确认的最后一个词。')
+   else if(t<4.9)note('从「周一」出发，先运行草稿主干。',m===1?'先算 d₁，拿到第一个候选词之后，才能继续预测下一个。':m===2?'四个位置一起算。它们都看已有上下文，但不必等待同一批的其他候选词。':'主干同时计算四个位置的特征 h₁ 到 h₄。特征是中间结果，还不是最终的候选词。')
+   else if(t<11.25){
+     const k=completed(m)
+     if(m===1)note('已经生成 '+k+' 个候选，主干每次只预测一个词。',k===4?'四个候选需要四次主干计算。接下来由主模型统一验证。':'把「'+tokens[k-1]+'」传回草稿主干，再预测下一个位置。')
+     else if(m===2)note('一次主干计算，四个候选同时出现。','没有从前一个候选词指向后一个的箭头。后面的位置无法根据本轮刚生成的词调整。')
+     else note(k===0?'四份特征已经就绪，现在由轻量预测头接力。':'轻量预测头已生成 '+k+' 个候选，主干仍只运行了一次。',k===4?tips[m]:k===0?'预测头先利用 h₁ 生成第一个候选词。橙色箭头会把前一步的信息传给下一步。':'第 '+(k+1)+' 个位置结合 h'+sub[k]+' 和之前的草稿信息继续预测，无需重跑主干。')
+   }else if(!fix)note('主模型一次验证四个候选，只接受连续正确的开头。','接受「周二、周三」，拒绝「周日」。后面的「周五」即使猜对，也不能跳过错误直接使用。')
+   else note('主模型补上「周四」，成为下一轮的锚点。','已确认的序列为「周一、周二、周三、周四」。'+(local?'下一轮依然只取局部特征。':'下一轮将从「周四」继续起草。'))
+ }
+ txt('DLite   ·   arXiv 2610.23787v1   /   图 2 改绘',32,606,13,subtle)
+ txt('示例把「周二」等各视作一个词元   ·   动画时长不代表推理速度',1026,606,13,subtle,false,'right')
+}
+const el=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s)),cx=el('canvas').getContext('2d')
+cx.scale(2,2)
+const points=[0,3.2,5.1,8.2,11.6,13.8],tabs=all('nav button'),mom=all('#moments button'),bar=el('input'),playBtn=el('#play'),speed=el('select')
+let mode=0,time=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,last=performance.now()
+function drawFrame(){
+ paint(cx,mode,time)
+ bar.value=time
+ el('output').value=time.toFixed(1)+' / 16 s'
+ const idx=points.filter(x=>x<=time).length-1
+ mom.forEach((b,i)=>b.classList.toggle('on',i===idx))
+}
+function selectMode(i){
+ mode=i
+ tabs.forEach((b,k)=>b.setAttribute('aria-pressed',String(i===k)))
+
+ drawFrame()
+}
+function setPlay(go){
+ playing=go;last=performance.now();playBtn.textContent=go?'暂停':'播放'
+ if(go&&time>=D)time=0
+ drawFrame()
+}
+function jump(t){time=t;setPlay(false)}
+tabs.forEach((b,i)=>b.onclick=()=>selectMode(i))
+mom.forEach((b,i)=>b.onclick=()=>jump(points[i]))
+playBtn.onclick=()=>setPlay(!playing)
+el('#replay').onclick=()=>{time=0;setPlay(true)}
+el('#prev').onclick=()=>jump(points.slice().reverse().find(a=>a<time-.05)??0)
+el('#next').onclick=()=>jump(points.find(a=>a>time+.05)??D)
+bar.oninput=()=>jump(+bar.value)
+function tick(now){
+ if(playing&&now-last>=30){
+  time=(time+Math.min(125,now-last)*Number(speed.value)/1000)%D
+  last=now;drawFrame()
+ }
+ requestAnimationFrame(tick)
+}
+selectMode(0);setPlay(playing);requestAnimationFrame(tick)
+el('#save').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=el('canvas').toDataURL()
+ a.download='DLite-methods.png'
+ a.click()
+}
+</script></html>

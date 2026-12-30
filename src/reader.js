@@ -85,6 +85,7 @@ function openReader(f,section){
   body.lang=lang
   body.innerHTML=`<h1>${esc(title)}</h1>${header}<div class="dlText ${!en&&f.translation?'':'paperRows'}">${paperContents(f,en)}</div><h2>${en?'Sources':'原始资料'}</h2>${links}`
   $$('.dlZoom img[data-file]').forEach(img=>fillPaperArt(f,img))
+  if(f.id==='dlite')addDLiteTools(body,en)
   wirePaper(anchor,path)
  }
  display(section)

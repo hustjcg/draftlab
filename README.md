@@ -14,6 +14,8 @@ DraftLab 用交互演示、工程步骤和 Qwen3-8B × DSpark 实验案例，解
 
 [前沿追踪](https://hustjcg.github.io/draftlab/#frontier) 支持中英文对照阅读。选择论文后，点击「中文」或「English」切换正文与章节目录。五篇论文按各自许可提供，DMTP 提供独立双语导读和原文入口。作者、版本及改编说明见[论文来源](content/papers/README.md)。
 
+[DLite 论文](https://hustjcg.github.io/draftlab/#frontier/dlite) 附有四种起草方式对比、图 3 分步演示和架构源码导读。在标题或图注下方打开，关闭后可继续阅读。演示与源码片段随单文件网页提供，访问 GitHub 原文需要网络。
+
 ## 三分钟体验
 
 下载 [单文件网页](docs/index.html) 后用浏览器打开。在 GitHub 文件页可点击 **Download raw file**。无需安装环境或连接模型服务。
