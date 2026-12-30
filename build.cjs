@@ -76,7 +76,7 @@ for(const a of gallery){
 }
 const feedSnapshot=JSON.parse(read('content/feed.json'))
 if(!validDate(feedSnapshot.checked)||!feedSnapshot.items.length)throw Error('Check feed snapshot')
-const js='const gallery='+json(gallery)+',docs='+json(docs)+',icons='+json(icons)+',dataset='+json(trend)+',navigation='+json(navigation)+',frontier='+json(frontier)+',feedSnapshot='+json(feedSnapshot)+';\n'+read('src/catalog.js')+'\n'+read('src/feed.js')+'\n'+read('src/frontier.js')+'\n'+read('src/gallery.js')+'\n'+read('src/footer.js')+'\n'+read('src/home.js')+'\n'+read('src/reader.js')+'\n'+read('src/app.js')
+const js='const briefNotes='+json(JSON.parse(read('content/industry.json')))+',gallery='+json(gallery)+',docs='+json(docs)+',icons='+json(icons)+',dataset='+json(trend)+',navigation='+json(navigation)+',frontier='+json(frontier)+',feedSnapshot='+json(feedSnapshot)+';\n'+read('src/catalog.js')+'\n'+read('src/feed.js')+'\n'+read('src/frontier.js')+'\n'+read('src/brief.js')+'\n'+read('src/gallery.js')+'\n'+read('src/footer.js')+'\n'+read('src/home.js')+'\n'+read('src/reader.js')+'\n'+read('src/app.js')
 new Function(js)
 const output=`<!doctype html>
 <html lang="zh-CN">
@@ -86,7 +86,7 @@ const output=`<!doctype html>
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="DraftLab 投机解码中文技术指南。从逐步演示、DSpark 架构到训练部署与性能评测。">
 <title>DraftLab · 投机解码中文技术指南</title>
-<style>${read('src/ui.css')}\n${read('src/public.css')}\n${read('src/frontier.css')}\n${read('src/gallery.css')}\n${read('src/home.css')}\n${read('src/footer.css')}\n${read('src/header.css')}\n${read('src/translation.css')}\n${read('src/reader.css')}${read('src/turn.css')}\n${read('src/catalog.css')}\n${read('src/spotlight.css')}</style>
+<style>${read('src/ui.css')}\n${read('src/public.css')}\n${read('src/frontier.css')}\n${read('src/gallery.css')}\n${read('src/home.css')}\n${read('src/footer.css')}\n${read('src/header.css')}\n${read('src/translation.css')}\n${read('src/reader.css')}${read('src/turn.css')}\n${read('src/catalog.css')}\n${read('src/spotlight.css')+'\n'+read('src/brief.css')}</style>
 </head>
 <body>
 <header id="header"></header>

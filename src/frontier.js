@@ -70,11 +70,11 @@ function makeSpotlight(){
  </section>`
 }
 function feedEntry(f){
- const article=f.provider==='OpenAlex'
+ const infx=f.provider==='InferenceX',article=f.provider==='OpenAlex'
  const [release,...changes]=f.title.split(' · ')
- const tags=article?feedClient.keywords(f.title):[release,...changes.filter(s=>s==='预发布')]
- const title=article?f.title:changes.filter(s=>s!=='预发布').join(' · ')||'投机解码更新'
- const source=article?f.source:'GitHub'
+ const tags=infx?['产业动态',...(f.methods||[]).slice(0,2)]:article?feedClient.keywords(f.title):[release,...changes.filter(s=>s==='预发布')]
+ const title=article||infx?f.title:changes.filter(s=>s!=='预发布').join(' · ')||'投机解码更新'
+ const source=article||infx?f.source:feedClient.category(f)==='industry'?f.provider.split('/')[0]:'GitHub'
  const identifier=f.url.replace(/^https:\/\/(doi\.org\/|arxiv\.org\/abs\/|github\.com\/)/,'')
  return `<a class="feedRow" target="_blank" rel="noopener noreferrer" href="${esc(f.url)}">
   <div class="feedHeading"><div class="feedTags">${tags.map(t=>'<span>'+esc(t)+'</span>').join('')}</div>${ic('ArrowUpRight')}</div>
@@ -82,15 +82,20 @@ function feedEntry(f){
   <div class="feedMeta"><span title="${esc(identifier)}">${esc(source)}</span><time datetime="${esc(f.date)}">${esc(f.date)}</time></div>
  </a>`
 }
-function sourcePanel(){
- return `<section class="sources"><div class="between"><div class="streamHead"><h2>原文速递</h2><span id="feedCount" aria-live="polite"></span></div><button id="pullFeed" class="smalllink" title="向 OpenAlex 和 GitHub 请求公开信息">${ic('RotateCcw')} 拉取最新</button></div>
- <div class="feedTools"><select aria-label="筛选原文来源" id="feedSelect"><option value="all">全部来源</option><option value="papers">研究文献</option><option value="github">框架发布</option></select><span class="feedStatus" role="status"></span></div>
+function sourcePanel(group){
+ return `<section class="sources"><div class="between"><div class="streamHead"><h2>${group==='papers'?'文献速递':'版本速递'}</h2><span id="feedCount" aria-live="polite"></span></div><button id="pullFeed" class="smalllink" title="向 OpenAlex 和 GitHub 请求公开信息">${ic('RotateCcw')} 拉取最新</button></div>
+ <div class="feedTools"><select aria-label="筛选原文来源" id="feedSelect"><option value="all">全部来源</option></select><span class="feedStatus" role="status"></span></div>
  <div id="feedRows" role="region" aria-label="原文列表" tabindex="0"></div>
- ${pager('原文速递')}<p class="feedNote">关键词由标题提取，部分文献未经同行评审。</p></section>`
+ ${pager('原文速递')}<p class="feedNote">${group==='papers'?'部分文献未经同行评审。':'匹配发布说明中的投机解码关键词，含预发布版本。'}</p></section>`
 }
-function wireSources(saved){
+function wireSources(saved,channel){
  const panel=$('.sources'),btn=$('#pullFeed'),select=$('#feedSelect'),rows=$('#feedRows')
- if(saved)select.value=saved.source
+ function choices(value){
+  select.length=1
+  for(const name of new Set(currentFeed.items.filter(f=>feedClient.category(f)===channel).map(f=>f.source)))select.add(new Option(name,name))
+  if([...select.options].some(o=>o.value===value))select.value=value
+ }
+ choices(saved?.source)
  const syncMenu=filterMenu(select,'source-picker','Filters')
  const view=paginate(panel.querySelector('.pager'),limits.feed,items=>{
    rows.innerHTML=items.map(feedEntry).join('')||'<p>这个来源暂时没有匹配记录。</p>'
@@ -98,10 +103,10 @@ function wireSources(saved){
  })
  function draw(page=0){
   const articles=currentFeed.items.filter(f=>{
-   if(!/^https:\/\/(?:doi\.org\/10\.|arxiv\.org\/abs\/|github\.com\/(?:vllm-project|sgl-project)\/)/i.test(f.url))return false
-   return select.value==='all'||(select.value==='papers')===(f.provider==='OpenAlex')
+   const group=feedClient.category(f)
+   return feedClient.allowed(f)&&channel===group&&(select.value==='all'||select.value===f.source)
   })
-  panel.querySelector('.feedStatus').textContent=pendingFeed?'正在查询 OpenAlex 和 GitHub…':feedNotice||'快照 · '+currentFeed.checked
+  panel.querySelector('.feedStatus').textContent=pendingFeed?'正在查询 OpenAlex 和 GitHub…':feedNotice||'同步 · '+currentFeed.checked+(currentFeed.failed?.length?' · 部分来源沿用上次结果':'')
   btn.disabled=!!pendingFeed
   panel.querySelector('#feedCount').textContent=articles.length+' 条'
   view.set(articles,page)
@@ -115,7 +120,7 @@ function wireSources(saved){
    if(n===feedClient.total){feedNotice='联网失败，保留上次结果 · '+currentFeed.checked;return}
    currentFeed=data
    const time=new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})
-   feedNotice=time+' 已查询 · 新增 '+added+' 条'+(n?' · '+n+' 个来源未更新':' · 5 个来源')
+   feedNotice=time+' 已查询 · 新增 '+added+' 条'+(n?' · '+n+' 个来源未更新':' · '+feedClient.total+' 个来源')
    rows.scrollTop=0;select.value='all';syncMenu()
   }).catch(()=>{feedNotice='更新失败，已保留上次结果'}).finally(()=>{pendingFeed=null})
   draw()

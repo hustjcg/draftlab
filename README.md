@@ -30,7 +30,9 @@ DraftLab 用交互演示、工程步骤和 Qwen3-8B × DSpark 实验案例，解
 
 进入“前沿追踪”可以切换专题图解，并按版本更新和论文解读筛选中文内容。每篇解读附有原文短摘、日期、适用条件、实验建议和来源链接。通过“本篇导航”跳到文章段落后，可复制带段落编号的链接。
 
-“原文速递”默认读取内置快照。点击“拉取最新”会在当前页面查询 OpenAlex 文献索引，以及 vLLM、vLLM Ascend、SGLang 和 Speculators 在 GitHub 发布的版本。查询范围为最近 90 天，文献按标题检索 speculative decoding，取最近 30 条，每个项目检查最近 3 个版本的更新说明。索引可能延迟，自动收录的条目按来源标注，不代表经过同行评审。中文解读单独维护。
+前沿追踪按最新动态、研究文献、框架发布、产业动态、InferenceX 分栏浏览。首页第二屏的最新三条动态与各栏目共用一份快照。自动采集包括 OpenAlex、vLLM、vLLM Ascend、SGLang、Speculators、NVIDIA TensorRT-LLM、ROCm ATOM 和 [InferenceX 中文动态](https://inferencex.semianalysis.com/zh/news)。最新动态按时间汇总各类来源。产业动态只展示 NVIDIA 和 ROCm 的厂商发布，可切换正式版和预发布。InferenceX 单独收录评测动态。两个栏目先展示站内摘要，再提供原文链接。文献检索最近 90 天标题包含 speculative decoding 的 30 条结果，项目各检查最近 10 条版本说明。按链接去重并保留近 90 天记录，每个来源最多 20 条，OpenAlex 最多 40 条。自动收录不代表经过同行评审。中文解读和轮播内容单独维护。产业解读存放在 `content/industry.json`，以 InferenceX 动态 ID 或厂商名加版本号为键，依次填写标题、摘要、解读，可选指标、测试记录链接和可交互的实测数据点（并发数、单卡总吞吐、P90 单用户速度）。没有单独解读的新增条目会明确标注自动整理。
+
+页面打开时不请求外部资讯接口。「拉取最新」仅在当前浏览器查询 OpenAlex 和 GitHub，InferenceX 使用构建时的快照。日期为来源发布日期，快照同步日期按北京时间记录。
 
 顶部导航提供「知识库」「全部目录」「关于项目」三个站点入口。左侧只显示「前沿追踪」和四个知识栏目，点击栏目即可在正文区浏览文章和工具。也可以从「全部目录」直接打开任意文章。
 
@@ -65,7 +67,7 @@ node build.cjs --check
 ```
 
 - `content/frontier.json` 存放前沿解读和核对日期。全部前沿动态按日期倒序展示。
-- `node refresh-feed.cjs` 可选地联网更新 `content/feed.json`。所有来源成功后才保存快照。检查更新结果后运行 `node build.cjs`。网页内的“拉取最新”不会写入项目文件。
+- `node refresh-feed.cjs` 可选地联网更新 `content/feed.json`。单个来源失败时沿用近 90 天内的历史记录，不影响其他来源。检查更新结果后运行 `node build.cjs`。网页内的“拉取最新”不会写入项目文件。
 - `content/navigation.json` 中的 `sections` 维护栏目与文章的归属，`footer` 按列配置全站页脚，每一列可包含多个分组。各链接依次填写站内页面 ID 或 HTTPS 地址、显示名称。
 - `content/gallery.json` 决定论文轮播内容与顺序。原图出处和许可见[图片清单](assets/papers/README.md)。
 - `content/` 还存放专题文章、文章清单和图表数据。
@@ -81,6 +83,8 @@ node build.cjs --check
 
 ## 通过 GitHub Pages 分享
 
-将本项目根目录作为仓库根目录，推送到 `main` 分支。在仓库 **Settings → Pages** 中选择 **Deploy from a branch**，设置 `main` 和 `/docs`，点击 **Save**。[GitHub Pages 发布说明](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+启用每日发布时，将项目推送到默认分支 `main`，在 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**，然后到 **Actions → DraftLab daily Pages → Run workflow** 手动触发首次发布并核对成功状态。以后每天北京时间 08:17 以及推送 main 时运行。定时执行可能延迟，公开仓库若连续 60 天没有活动，GitHub 可能停用定时任务。可在 Actions 中重新启用。
+
+工作流使用最近一次缓存的快照，无缓存时回退到仓库快照。采集、构建和校验均在临时环境中完成，只发布 docs 目录，不回写 main。若全部来源不可用，任务失败并保留在线版本。手动维护解读时仍需在本地运行 `node build.cjs` 并同步提交构建结果。参见 [GitHub Pages 工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。
 
 部署成功后，将 Pages 显示的地址填入仓库的 **About → Website**。使用 GitHub 默认项目域名时，网站会自动显示仓库入口和各篇文档的源文件链接。读者可以分享具体章节，如站点地址后加 `#demo` 或 `#lab`。

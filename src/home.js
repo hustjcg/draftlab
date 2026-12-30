@@ -1,3 +1,14 @@
+function dailyBrief(){
+ const items=currentFeed.items.filter(feedClient.allowed).slice(0,3)
+ if(!items.length)return ''
+ return `<aside class="dailyBrief" aria-label="最新动态">
+  ${items.map(f=>{
+   const type=feedClient.category(f)
+   const label=type==='infx'?'InferenceX':type==='industry'?'产业动态':type==='github'?'框架发布':'研究文献'
+   return `<a ${storyHref(f)} title="${esc(f.title)}"><span><b>${label}</b> <time datetime="${esc(f.date)}">${esc(f.date.slice(5))}</time>${ic(hasBrief(f)?'ArrowRight':'ArrowUpRight')}</span><strong>${esc(insight(f)?.[0]||f.title)}</strong></a>`
+  }).join('')}
+ </aside>`
+}
 const homeLabels=['知识概要','前沿追踪','知识体系','站点导航']
 function jumpTo(i){
  return `<button class="scrollCue" data-stop="${i}">${homeLabels[i]||'站点导航'}${ic('ChevronDown')}</button>`
@@ -48,6 +59,7 @@ function home(){
   <div class="frame">
    <div class="sceneHead"><div><div class="overline">Research</div><h2 id="researchTitle">前沿追踪</h2></div><a class="smalllink" href="#frontier">全部前沿动态 ${ic('ArrowRight')}</a></div>
    ${galleryHome()}
+   ${dailyBrief()}
   </div>
   ${jumpTo(2)}
  </section>
@@ -70,7 +82,7 @@ function wireHome(anchor){
  const dial=$('.pageDial'),prev=$('.goPrev'),nextPage=$('.goNext')
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
  // Reveal independent elements as they enter, including on screens shorter than a section.
- const layers=$$('.summaryText > *, .decodeArt, .walkthrough, .sceneHead, .research .deck, .mapGroup, .scrollCue, #siteFooter .footColumn, #siteFooter .footBase')
+ const layers=$$('.summaryText > *, .decodeArt, .walkthrough, .sceneHead, .research .deck, .dailyBrief, .mapGroup, .scrollCue, #siteFooter .footColumn, #siteFooter .footBase')
  const reveal=new IntersectionObserver(entries=>{
    for(const {target,isIntersecting} of entries){
      target.classList.toggle('revealed',isIntersecting)

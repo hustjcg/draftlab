@@ -1,10 +1,10 @@
 // Shared by the static site and the optional snapshot builder.
 const feedClient=(()=>{
- const repos=['vllm-project/vllm','vllm-project/vllm-ascend','sgl-project/sglang','vllm-project/speculators']
+ const repos=['vllm-project/vllm','vllm-project/vllm-ascend','sgl-project/sglang','vllm-project/speculators','NVIDIA/TensorRT-LLM','ROCm/ATOM']
  const day=d=>new Date(d).toISOString().slice(0,10)
  const start=()=>day(Date.now()-90*86400000)
  const valid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>=start()&&d<=day(Date.now())
- const topic=/speculativ|draft[-_ ]?(?:model|decod)|\b(?:dspark|dflash2?|eagle-?3)\b/i
+ const topic=/speculativ|draft[-_ ]?(?:model|decod)|\b(?:dspark|dlite|dflash2?|eagle-?3|mtp|multi[- ]token prediction)\b/i
  const words=s=>String(s||'').replace(/\s+/g,' ').trim().slice(0,220)
  // Derive compact reading cues from titles only, including newly fetched papers.
  const concepts=[
@@ -74,7 +74,7 @@ const feedClient=(()=>{
   })
  }
  async function release(repo){
-  const data=await get('https://api.github.com/repos/'+repo+'/releases?per_page=3')
+  const data=await get('https://api.github.com/repos/'+repo+'/releases?per_page=10')
   if(!Array.isArray(data))throw Error(repo)
   return data.flatMap(row=>{
    const tag=words(row.tag_name),date=row.published_at?.slice(0,10),body=String(row.body||'')
@@ -93,17 +93,47 @@ const feedClient=(()=>{
    return true
   })
  }
+
+
+ const isServer=typeof window==='undefined'
+ const allowed=f=>typeof f?.url==='string'&&(
+  f.provider==='InferenceX'?/^https:\/\/inferencex\.semianalysis\.com\/zh\/news#[a-z0-9_-]+$/i.test(f.url):
+  f.provider==='OpenAlex'?/^https:\/\/(?:doi\.org\/10\.|arxiv\.org\/abs\/)/.test(f.url):
+  repos.includes(f.provider)&&f.url.startsWith('https://github.com/'+f.provider+'/releases/tag/'))
+ const category=f=>f.provider==='OpenAlex'?'papers':f.provider==='InferenceX'?'infx':/^(NVIDIA|ROCm)\//.test(f.provider)?'industry':'github'
+ async function news(){
+  const data=await get('https://inferencex.semianalysis.com/api/v1/news?locale=zh')
+  if(!Array.isArray(data.entries)||!data.entries.length)throw Error('No InferenceX news')
+  return data.entries.flatMap(r=>{
+   const title=words(r.title),text=title+' '+words(r.summary)
+   if(!title||!valid(r.date)||(!topic.test(text)&&!/投机解码|投机推理|草稿模型|多词元预测/.test(text)))return []
+   const methods=['MTP','DSpark','DFlash','EAGLE','DLite'].filter(k=>new RegExp('\\b'+k+'(?:-?\\d)?\\b','i').test(text))
+   const f={title,date:r.date,source:'InferenceX',provider:'InferenceX',url:r.anchor,methods}
+   if(/^https:\/\/inferencex\.semianalysis\.com\/zh\/infx\/inference(?:[/?]|$)/.test(r.url)||/^https:\/\/vllm\.ai\/blog\/[a-z0-9-]+$/i.test(r.url))f.detail=r.url
+   const chips=[...new Set(text.match(/\b(?:[BH][12]00|B300|GB[23]00|MI\d{3}X)\b/ig)||[])]
+   const tags=[...chips,...['AgentX','FP4','FP8','vLLM','SGLang','TokenSpeed'].filter(k=>text.toLowerCase().includes(k.toLowerCase()))]
+   if(tags.length)f.context='涉及的测试条件包括 '+tags.slice(0,6).join('、')+'。'
+   return allowed(f)?[f]:[]
+  })
+ }
+ const providers=['OpenAlex',...repos,...(isServer?['InferenceX']:[])]
  async function refresh(previous=[]){
-  const providers=['OpenAlex',...repos]
-  const settled=await Promise.allSettled([research(),...repos.map(release)])
+  const settled=await Promise.allSettled([research(),...repos.map(release),...(isServer?[news()]:[])])
   const failed=[]
   const groups=settled.map((r,i)=>{
-   if(r.status==='fulfilled'&&r.value.length)return r.value
-   failed.push(providers[i])
-   return previous.filter(item=>item.provider===providers[i])
+   if(r.status==='rejected')failed.push(providers[i])
+   return r.status==='fulfilled'?r.value:[]
   })
-  return {items:merge(groups),failed,checked:day(Date.now())}
+  // Keep recent titles even when a release drops out of the upstream window.
+  const current=merge([...groups,previous.filter(f=>valid(f.date)&&allowed(f))])
+  const counts=new Map()
+  const items=current.filter(f=>{
+   const n=(counts.get(f.provider)||0)+1
+   counts.set(f.provider,n)
+   return n<=(f.provider==='OpenAlex'?40:20)
+  })
+  return {items,failed,checked:day(Date.now()+8*3600000)}
  }
- return {refresh,keywords,total:repos.length+1}
+ return {refresh,keywords,total:providers.length,category,allowed}
 })()
 if(typeof module!=='undefined'&&module.exports)module.exports=feedClient

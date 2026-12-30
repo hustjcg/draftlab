@@ -1,6 +1,25 @@
 {
   "items": [
     {
+      "title": "TokenSpeed 刷新 GLM-5.4 在 MI355X 上的最高纪录：单卡总吞吐量 1.71 万 tok/s，单用户速度 226 tok/s",
+      "date": "2026-12-29",
+      "source": "InferenceX",
+      "provider": "InferenceX",
+      "url": "https://inferencex.semianalysis.com/zh/news#2026-12-29-glm-54-mi355x-tokenspeed",
+      "methods": [
+        "MTP"
+      ],
+      "detail": "https://inferencex.semianalysis.com/zh/infx/inference?g_model=GLM-5.4&g_rundate=2026-12-29&i_seq=agentic-traces&i_prec=fp8&i_xmode=interactivity&i_metric=y_tpPerGpu&i_focus=mi355x_tokenspeed",
+      "context": "涉及的测试条件包括 MI355X、AgentX、FP8、TokenSpeed。"
+    },
+    {
+      "date": "2026-12-28",
+      "title": "DFlash Mini Lab: Hardware-Calibrated Prefix-Survival Speculative Decoding",
+      "source": "Zenodo",
+      "url": "https://doi.org/10.5281/zenodo.25730957",
+      "provider": "OpenAlex"
+    },
+    {
       "date": "2026-12-27",
       "title": "Qwen4-35B-A3B on one RTX 3090 with llama.cpp: generation speed with and without speculative decoding",
       "source": "Zenodo",
@@ -148,8 +167,27 @@
       "provider": "OpenAlex"
     },
     {
+      "date": "2026-12-21",
+      "title": "TensorRT-LLM v1.4.0rc8 · 预发布 · DSpark / DFlash / EAGLE / MTP",
+      "source": "TensorRT-LLM",
+      "url": "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc8",
+      "provider": "NVIDIA/TensorRT-LLM"
+    },
+    {
+      "title": "在 GB300 NVL72 上，TokenSpeed 将 Kimi K3.1 Pro 的单卡峰值吞吐量提高了 18%",
+      "date": "2026-12-21",
+      "source": "InferenceX",
+      "provider": "InferenceX",
+      "url": "https://inferencex.semianalysis.com/zh/news#2026-12-21-kimi-k31-pro-gb300-tokenspeed",
+      "methods": [
+        "DSpark"
+      ],
+      "detail": "https://inferencex.semianalysis.com/zh/infx/inference?g_model=Kimi-K3.1-Pro&g_rundate=2026-12-21&i_seq=agentic-traces&i_prec=fp4&i_xmode=interactivity&i_gpus=gb300_tokenspeed&i_dates=2026-12-15%7Er49196020839%2C2026-12-21%7Er50494313748&g_engine=vllm&i_metric=y_tpPerGpu&i_focus=gb300_tokenspeed&i_focus_date=2026-12-21%7Er50494313748&i_rulers=100%7Croofline-2026-12-21%7Er50494313748_gb300_tokenspeed_fp4%7Croofline-2026-12-15%7Er49196020839_gb300_tokenspeed_fp4%3B150%7Croofline-2026-12-21%7Er50494313748_gb300_tokenspeed_fp4%7Croofline-2026-12-15%7Er49196020839_gb300_tokenspeed_fp4",
+      "context": "涉及的测试条件包括 GB300、AgentX、FP4、TokenSpeed。"
+    },
+    {
       "date": "2026-12-20",
-      "title": "Conditional Path Allocation for Multi-Draft Speculative Decoding",
+      "title": "Beyond One-Step Optimality: Local and Layerwise Allocation for Speculative Decoding",
       "source": "Zenodo",
       "url": "https://doi.org/10.5281/zenodo.25458843",
       "provider": "OpenAlex"
@@ -174,6 +212,18 @@
       "source": "arXiv",
       "url": "https://arxiv.org/abs/2612.33353",
       "provider": "OpenAlex"
+    },
+    {
+      "title": "DeepSeek V4.1 Flash 在 GB300 NVL72 上基于 SGLang nightly 达到 1,370 tok/s/user",
+      "date": "2026-12-20",
+      "source": "InferenceX",
+      "provider": "InferenceX",
+      "url": "https://inferencex.semianalysis.com/zh/news#2026-12-20-dsv41-flash-gb300-sglang-nightly-min-latency",
+      "methods": [
+        "DSpark"
+      ],
+      "detail": "https://inferencex.semianalysis.com/zh/infx/inference?g_model=DeepSeek-V4.1-Flash&g_rundate=2026-12-20&i_seq=agentic-traces&i_prec=fp4&i_xmode=interactivity&i_gpus=gb300_dynamo-sglang&i_dates=2026-12-01%7Er46147871534%2C2026-12-20%7Er50381209779&i_metric=y_tpPerGpu&i_focus=gb300_dynamo-sglang&i_focus_date=2026-12-20%7Er50381209779&i_rulers=400%7Croofline-2026-12-20%7Er50381209779_gb300_dynamo-sglang_fp4%7Croofline-2026-12-01%7Er46147871534_gb300_dynamo-sglang_fp4%3B600%7Croofline-2026-12-20%7Er50381209779_gb300_dynamo-sglang_fp4%7Croofline-2026-12-01%7Er46147871534_gb300_dynamo-sglang_fp4&i_hrulers=roofline-2026-12-20%7Er50381209779_gb300_dynamo-sglang_fp4%7Croofline-2026-12-01%7Er46147871534_gb300_dynamo-sglang_fp4",
+      "context": "涉及的测试条件包括 GB300、AgentX、SGLang。"
     },
     {
       "date": "2026-12-19",
@@ -239,6 +289,44 @@
       "provider": "vllm-project/speculators"
     },
     {
+      "title": "AMD MI355X 上的 TokenSpeed 让 Kimi K3.1 Pro 的每美元 token 数最高达到原来的 1.67 倍",
+      "date": "2026-12-17",
+      "source": "InferenceX",
+      "provider": "InferenceX",
+      "url": "https://inferencex.semianalysis.com/zh/news#2026-12-17-kimi-k31-pro-mi355x-tokenspeed-disagg",
+      "methods": [
+        "DSpark"
+      ],
+      "detail": "https://inferencex.semianalysis.com/zh/infx/inference?g_model=Kimi-K3.1-Pro&g_rundate=2026-12-17&i_seq=agentic-traces&i_prec=fp4&i_xmode=interactivity&i_gpus=mi355x_tokenspeed&i_dates=2026-12-05%7Er47467230529%2C2026-12-17%7Er49383464951&g_engine=vllm&i_focus=mi355x_tokenspeed&i_focus_date=2026-12-17%7Er49383464951",
+      "context": "涉及的测试条件包括 MI355X、AgentX、FP4、TokenSpeed。"
+    },
+    {
+      "date": "2026-12-15",
+      "title": "TensorRT-LLM v1.4.0rc7 · 预发布 · DSpark / EAGLE / MTP",
+      "source": "TensorRT-LLM",
+      "url": "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc7",
+      "provider": "NVIDIA/TensorRT-LLM"
+    },
+    {
+      "title": "新增美国排名第一的开源模型 Amazon Ergo 1.1T MoE，覆盖 MI355X、GB300 NVL72、GB200 NVL72、B300、B200、H200、H100 EFA",
+      "date": "2026-12-11",
+      "source": "InferenceX",
+      "provider": "InferenceX",
+      "url": "https://inferencex.semianalysis.com/zh/news#2026-12-11-amazon-ergo",
+      "methods": [
+        "DSpark"
+      ],
+      "detail": "https://inferencex.semianalysis.com/zh/infx/inference/amazon-ergo",
+      "context": "涉及的测试条件包括 MI355X、GB300、GB200、B300、B200、H200。"
+    },
+    {
+      "date": "2026-12-09",
+      "title": "TensorRT-LLM v1.4.0rc6 · 预发布 · DSpark / DFlash / EAGLE / MTP",
+      "source": "TensorRT-LLM",
+      "url": "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc6",
+      "provider": "NVIDIA/TensorRT-LLM"
+    },
+    {
       "date": "2026-12-08",
       "title": "vllm v0.35.0 · DSpark / DFlash / EAGLE / MTP",
       "source": "vllm",
@@ -260,10 +348,95 @@
       "provider": "sgl-project/sglang"
     },
     {
+      "date": "2026-12-03",
+      "title": "vllm-ascend v0.34.0rc1 · 预发布 · DSpark / DFlash / EAGLE / MTP",
+      "source": "vllm-ascend",
+      "url": "https://github.com/vllm-project/vllm-ascend/releases/tag/v0.34.0rc1",
+      "provider": "vllm-project/vllm-ascend"
+    },
+    {
+      "date": "2026-12-02",
+      "title": "TensorRT-LLM v1.4.0rc5 · 预发布 · DSpark / DFlash / EAGLE / MTP / LiLiCorr",
+      "source": "TensorRT-LLM",
+      "url": "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc5",
+      "provider": "NVIDIA/TensorRT-LLM"
+    },
+    {
+      "title": "合作伙伴博客：Inferact 与 Red Hat AI 为 Kimi K3.1 Pro 和 Muse Spark Open 引入投机解码",
+      "date": "2026-12-01",
+      "source": "InferenceX",
+      "provider": "InferenceX",
+      "url": "https://inferencex.semianalysis.com/zh/news#2026-12-01-vllm-kimi-muse-speculative-decoding",
+      "methods": [
+        "DSpark"
+      ],
+      "detail": "https://vllm.ai/blog/2026-12-01-inferact-redhat-speculative-decoding",
+      "context": "涉及的测试条件包括 B300、AgentX、vLLM。"
+    },
+    {
+      "title": "GB300 NVL72 上的 MiniMax M3.1 Flash 提速最高 6 倍",
+      "date": "2026-11-25",
+      "source": "InferenceX",
+      "provider": "InferenceX",
+      "url": "https://inferencex.semianalysis.com/zh/news#2026-11-25-minimax-m31-flash-gb300",
+      "methods": [
+        "DSpark"
+      ],
+      "detail": "https://inferencex.semianalysis.com/zh/infx/inference?g_model=MiniMax-M3.1-Flash&g_rundate=2026-11-25&i_seq=agentic-traces&i_prec=fp4&i_xmode=interactivity&i_gpus=gb300_dynamo-vllm&i_dates=2026-11-12%2C2026-11-25&i_focus=gb300_dynamo-vllm&i_focus_date=2026-11-25",
+      "context": "涉及的测试条件包括 GB300、vLLM。"
+    },
+    {
+      "title": "Kimi K3.1 Pro：采用 TokenSpeed 的 MI355X 每美元处理的 token 数超过 B200 和 GB200 NVL72",
+      "date": "2026-11-25",
+      "source": "InferenceX",
+      "provider": "InferenceX",
+      "url": "https://inferencex.semianalysis.com/zh/news#2026-11-25-kimi-k31-pro-mi355x-tokenspeed",
+      "methods": [
+        "DSpark"
+      ],
+      "detail": "https://inferencex.semianalysis.com/zh/infx/inference?g_model=Kimi-K3.1-Pro&g_rundate=2026-11-25&i_seq=agentic-traces&i_prec=fp4&i_xmode=interactivity&g_engine=vllm&i_focus=mi355x_tokenspeed",
+      "context": "涉及的测试条件包括 MI355X、B200、GB200、AgentX、FP4、TokenSpeed。"
+    },
+    {
+      "date": "2026-11-20",
+      "title": "TensorRT-LLM v1.3.0 · DSpark / DFlash / EAGLE / MTP",
+      "source": "TensorRT-LLM",
+      "url": "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.3.0",
+      "provider": "NVIDIA/TensorRT-LLM"
+    },
+    {
+      "date": "2026-11-18",
+      "title": "TensorRT-LLM v1.4.0rc4 · 预发布 · DSpark / DFlash / EAGLE / MTP",
+      "source": "TensorRT-LLM",
+      "url": "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc4",
+      "provider": "NVIDIA/TensorRT-LLM"
+    },
+    {
       "date": "2026-11-16",
       "title": "vllm v0.34.0 · DSpark / DFlash / EAGLE / MTP",
       "source": "vllm",
       "url": "https://github.com/vllm-project/vllm/releases/tag/v0.34.0",
+      "provider": "vllm-project/vllm"
+    },
+    {
+      "date": "2026-11-10",
+      "title": "vllm-ascend v0.32.0rc1 · 预发布 · DSpark / MTP",
+      "source": "vllm-ascend",
+      "url": "https://github.com/vllm-project/vllm-ascend/releases/tag/v0.32.0rc1",
+      "provider": "vllm-project/vllm-ascend"
+    },
+    {
+      "date": "2026-11-06",
+      "title": "TensorRT-LLM v1.4.0rc3 · 预发布 · DSpark / DFlash / MTP",
+      "source": "TensorRT-LLM",
+      "url": "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc3",
+      "provider": "NVIDIA/TensorRT-LLM"
+    },
+    {
+      "date": "2026-11-02",
+      "title": "vllm v0.33.0rc3 · DSpark / DFlash / EAGLE / MTP",
+      "source": "vllm",
+      "url": "https://github.com/vllm-project/vllm/releases/tag/v0.33.0rc3",
       "provider": "vllm-project/vllm"
     },
     {
@@ -274,13 +447,109 @@
       "provider": "sgl-project/sglang"
     },
     {
+      "date": "2026-10-29",
+      "title": "vllm-ascend v0.30.0 · DSpark / EAGLE / MTP",
+      "source": "vllm-ascend",
+      "url": "https://github.com/vllm-project/vllm-ascend/releases/tag/v0.30.0",
+      "provider": "vllm-project/vllm-ascend"
+    },
+    {
+      "date": "2026-10-28",
+      "title": "TensorRT-LLM v1.4.0rc2 · 预发布 · DSpark / MTP",
+      "source": "TensorRT-LLM",
+      "url": "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc2",
+      "provider": "NVIDIA/TensorRT-LLM"
+    },
+    {
+      "title": "MiniMax M3.1 Flash 首日即开始测试",
+      "date": "2026-10-23",
+      "source": "InferenceX",
+      "provider": "InferenceX",
+      "url": "https://inferencex.semianalysis.com/zh/news#2026-10-23-minimax-m31-flash-day-0",
+      "methods": [],
+      "detail": "https://inferencex.semianalysis.com/zh/infx/inference/minimax-m31-flash",
+      "context": "涉及的测试条件包括 B200、GB200、GB300、H100、H200、MI355X。"
+    },
+    {
+      "date": "2026-10-22",
+      "title": "TensorRT-LLM v1.4.0rc1 · 预发布 · DSpark / DFlash / EAGLE / MTP / LiLiCorr",
+      "source": "TensorRT-LLM",
+      "url": "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc1",
+      "provider": "NVIDIA/TensorRT-LLM"
+    },
+    {
+      "date": "2026-10-19",
+      "title": "sglang v0.5.22 · DSpark / DFlash / EAGLE / MTP / LiLiCorr",
+      "source": "sglang",
+      "url": "https://github.com/sgl-project/sglang/releases/tag/v0.5.22",
+      "provider": "sgl-project/sglang"
+    },
+    {
       "date": "2026-10-19",
       "title": "speculators v0.9.0 · DSpark / DFlash / MTP",
       "source": "speculators",
       "url": "https://github.com/vllm-project/speculators/releases/tag/v0.9.0",
       "provider": "vllm-project/speculators"
+    },
+    {
+      "date": "2026-10-18",
+      "title": "vllm v0.32.0 · DSpark / DFlash / EAGLE / MTP",
+      "source": "vllm",
+      "url": "https://github.com/vllm-project/vllm/releases/tag/v0.32.0",
+      "provider": "vllm-project/vllm"
+    },
+    {
+      "title": "新增 Muse Spark Open",
+      "date": "2026-10-16",
+      "source": "InferenceX",
+      "provider": "InferenceX",
+      "url": "https://inferencex.semianalysis.com/zh/news#2026-10-16-muse-spark-open",
+      "methods": [],
+      "detail": "https://inferencex.semianalysis.com/zh/infx/inference/muse-spark-open",
+      "context": "涉及的测试条件包括 B200、B300、GB200、GB300、H200、MI355X。"
+    },
+    {
+      "date": "2026-10-14",
+      "title": "TensorRT-LLM v1.4.0rc0 · 预发布 · EAGLE / MTP",
+      "source": "TensorRT-LLM",
+      "url": "https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v1.4.0rc0",
+      "provider": "NVIDIA/TensorRT-LLM"
+    },
+    {
+      "title": "DSpark 让 GB200 NVL72 上的 DeepSeek V4 Pro 提速最高 14 倍",
+      "date": "2026-10-14",
+      "source": "InferenceX",
+      "provider": "InferenceX",
+      "url": "https://inferencex.semianalysis.com/zh/news#2026-10-14-dspark-dsv4-pro-gb200",
+      "methods": [
+        "MTP",
+        "DSpark"
+      ],
+      "detail": "https://inferencex.semianalysis.com/zh/infx/inference?g_model=DeepSeek-V4-Pro&g_rundate=2026-10-14&i_seq=agentic-traces&i_prec=fp4&i_xmode=interactivity&i_gpus=gb200_dynamo-vllm&i_dates=2026-08-18%2C2026-10-14&i_focus=gb200_dynamo-vllm&i_focus_date=2026-10-14",
+      "context": "涉及的测试条件包括 GB200、vLLM。"
+    },
+    {
+      "date": "2026-10-12",
+      "title": "vllm-ascend v0.30.0rc1 · 预发布 · DSpark / DFlash / MTP",
+      "source": "vllm-ascend",
+      "url": "https://github.com/vllm-project/vllm-ascend/releases/tag/v0.30.0rc1",
+      "provider": "vllm-project/vllm-ascend"
+    },
+    {
+      "date": "2026-10-05",
+      "title": "vllm v0.31.0 · DSpark / DFlash / EAGLE / MTP / LiLiCorr",
+      "source": "vllm",
+      "url": "https://github.com/vllm-project/vllm/releases/tag/v0.31.0",
+      "provider": "vllm-project/vllm"
+    },
+    {
+      "date": "2026-10-02",
+      "title": "sglang v0.5.21 · DSpark / DFlash / EAGLE / MTP / LiLiCorr",
+      "source": "sglang",
+      "url": "https://github.com/sgl-project/sglang/releases/tag/v0.5.21",
+      "provider": "sgl-project/sglang"
     }
   ],
   "failed": [],
-  "checked": "2026-12-28"
+  "checked": "2026-12-30"
 }

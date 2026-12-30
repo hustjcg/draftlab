@@ -1,0 +1,59 @@
+name: DraftLab daily Pages
+on:
+  schedule:
+    - cron: '17 0 * * *' # 08:17 Asia/Shanghai
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: draftlab-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache/restore@v4
+        with:
+          path: .feed-cache
+          key: daily-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: daily-v1-
+      - name: Refresh public sources and build the static site
+        run: |
+          node refresh-feed.cjs --cached
+          node build.cjs
+          node build.cjs --check
+          mkdir -p .feed-cache
+          cp content/feed.json .feed-cache/feed.json
+      - uses: actions/cache/save@v4
+        with:
+          path: .feed-cache
+          key: daily-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

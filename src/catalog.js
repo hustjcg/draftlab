@@ -2,7 +2,7 @@
 const limits={
  shelf:3, featured:4, slides:3, // 双语阅读、本期焦点、首页轮播
  map:4, links:4, groups:6, directory:6, // 首页分组、组内入口、栏目、目录预览
- news:10, feed:12, topics:8, terms:12, papers:8, results:20 // 各列表每页数量
+ briefs:5, news:10, feed:12, topics:8, terms:12, papers:8, results:20 // 各列表每页数量
 }
 function pager(label){
  return '<nav class="pager" aria-label="'+esc(label)+'翻页" hidden><button type="button" aria-label="上一页">'+ic('ChevronRight')+'</button><span aria-live="polite"></span><select aria-label="选择页码" hidden></select><button type="button" aria-label="下一页">'+ic('ChevronRight')+'</button></nav>'

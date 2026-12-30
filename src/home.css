@@ -196,3 +196,22 @@ html:has(.front){scroll-snap-type:y mandatory;scroll-padding-top:var(--h)}
  .overview .summaryText h1{margin-top:4px}
  .overview .overviewActions{margin-top:10px}
 }
+
+.dailyBrief{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:clamp(12px,2vh,22px);gap:0}
+.dailyBrief a{min-width:0;padding:2px clamp(12px,1.6vw,24px);color:var(--ink)}
+.dailyBrief a:first-child{padding-left:0}
+.dailyBrief a:last-child{padding-right:0}
+.dailyBrief a+a{border-left:1px solid var(--line)}
+.dailyBrief span{display:flex;align-items:center;gap:10px;color:var(--sub);font-size:12px}
+.dailyBrief b{color:var(--brand)}
+.dailyBrief svg{width:14px;height:14px;margin-left:auto}
+.dailyBrief strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:14px;line-height:1.5;font-weight:550;margin-top:4px}
+.dailyBrief a:is(:hover,:focus-visible) :is(strong,svg){color:var(--accent)}
+@media(max-width:850px){
+ .dailyBrief{grid-template-columns:100%}
+ .dailyBrief a{display:flex;align-items:center;gap:12px;padding:8px 0}
+ .dailyBrief a+a{border-left:none;border-top:1px solid var(--line)}
+ .dailyBrief span{min-width:78px}
+ .dailyBrief svg,.dailyBrief time{display:none}
+ .dailyBrief strong{white-space:nowrap;display:block;text-overflow:ellipsis;margin:0}
+}

@@ -159,14 +159,17 @@ function newsPage(anchor,section){
    wirePaper(section,'frontier/'+f.id)
    return
  }
- const tabs=['全部','双语阅读','论文解读','版本更新']
- main.innerHTML='<div class="page newsPage">'+crumb()+'<div class="between wrap newsHead"><h1 class="title">前沿追踪</h1><span>中文内容更新至 '+frontier.reviewed+'</span></div>'+
- makeSpotlight()+paperShelf(list)+'<div class="newsColumns"><section class="curated"><div class="streamHead"><h2>精选内容</h2><span id="newsCount" aria-live="polite"></span></div>'+
+ const channel=channels.some(([id])=>id===anchor)?anchor:'latest'
+ if(channel!=='research'&&channel!=='framework')return briefBoard(channel,section)
+ const research=channel==='research', group=research?'papers':'github'
+ const tabs=research?['全部','双语阅读','论文解读']:['版本更新']
+ main.innerHTML=channelHeader(channel)+(research?makeSpotlight()+paperShelf(list):'')+'<div class="newsColumns"><section class="curated"><div class="streamHead"><h2>精选内容</h2><span id="newsCount" aria-live="polite"></span></div>'+
  '<div class="between newsTools"><div role="group" aria-label="内容类型">'+tabs.map(t=>'<button>'+t+'</button>').join('')+'</div></div>'+
- '<div class="newsList" role="region" aria-label="精选文章" tabindex="0"></div>'+pager('精选内容')+'</section>'+sourcePanel()+'</div></div>'
- wireFocus()
+ '<div class="newsList" role="region" aria-label="精选文章" tabindex="0"></div>'+pager('精选内容')+'</section>'+sourcePanel(group)+'</div></div>'
+ if(research)wireFocus()
+ else $('.newsTools').hidden=true
  const saved=history.state?.frontierView
- const feedView=wireSources(saved)
+ const feedView=wireSources(saved,group)
  const buttons=$$('.newsTools button'),rows=$('.newsList')
  let active=0
  const view=paginate($('.curated .pager'),limits.news,entries=>{
@@ -175,7 +178,7 @@ function newsPage(anchor,section){
  })
  function filter(i,page=0){
    buttons.forEach((button,k)=>button.setAttribute('aria-pressed',k===i))
-   const matches=list.filter(f=>!i||f.kind===tabs[i])
+   const matches=list.filter(f=>(research?f.kind!=='版本更新':f.kind==='版本更新')&&(!i||f.kind===tabs[i]))
    active=i
    rows.scrollTop=0
    $('#newsCount').textContent=matches.length+' 条'
