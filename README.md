@@ -83,8 +83,8 @@ node build.cjs --check
 
 ## 通过 GitHub Pages 分享
 
-启用每日发布时，将项目推送到默认分支 `main`，在 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**，然后到 **Actions → DraftLab daily Pages → Run workflow** 手动触发首次发布并核对成功状态。以后每天北京时间 08:17 以及推送 main 时运行。定时执行可能延迟，公开仓库若连续 60 天没有活动，GitHub 可能停用定时任务。可在 Actions 中重新启用。
+本站保留 GitHub Pages 从 `main` 的 `/docs` 目录发布代码改动。每日资讯由 **DraftLab daily Pages** 在北京时间 08:17 单独构建并部署，以免一次推送触发两次发布。也可以在 **Actions → DraftLab daily Pages → Run workflow** 手动执行。定时执行可能延迟。公开仓库若连续 60 天没有活动，GitHub 可能停用定时任务，可在 Actions 中重新启用。
 
-工作流使用最近一次缓存的快照，无缓存时回退到仓库快照。采集、构建和校验均在临时环境中完成，只发布 docs 目录，不回写 main。若全部来源不可用，任务失败并保留在线版本。手动维护解读时仍需在本地运行 `node build.cjs` 并同步提交构建结果。参见 [GitHub Pages 工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。
+工作流使用最近一次缓存的快照，无缓存时回退到仓库快照。采集、构建和校验均在临时环境中完成，只发布 docs 目录，不回写 main。若全部来源不可用，任务失败并保留在线版本。手动发布代码前请运行 `node refresh-feed.cjs` 和 `node build.cjs`，同步提交最新快照和构建结果，避免覆盖每日更新。参见 [GitHub Pages 工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。
 
 部署成功后，将 Pages 显示的地址填入仓库的 **About → Website**。使用 GitHub 默认项目域名时，网站会自动显示仓库入口和各篇文档的源文件链接。读者可以分享具体章节，如站点地址后加 `#demo` 或 `#lab`。
